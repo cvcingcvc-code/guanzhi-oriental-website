@@ -2,22 +2,36 @@
    交互增强补丁 — 叠加在 client-overrides.css 之后引入
    目标：页面过渡 / 导航栏滚动感知 / CTA 波纹 / 图片淡入 /
          overview 卡悬停 / 汉堡菜单动画 / 语言切换 loading
+   注意：严格遵循零内联 style 规范，兼容生产 Caddyfile `style-src 'self'`
    ========================================================================= */
 
-/* ── 1. 页面过渡 (PageTransition)
-   通过 React 内联 style 控制，CSS 此处无需额外声明。
-   willChange 在组件卸载时移除，避免合成层泄漏。              */
+/* ── 1. 页面过渡 (PageTransition) ─────────────────────────────────────────── */
+.page-transition {
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 0.55s cubic-bezier(0.22, 0.8, 0.2, 1),
+              transform 0.55s cubic-bezier(0.22, 0.8, 0.2, 1);
+  will-change: opacity, transform;
+}
+
+.page-transition.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
 
 /* ── 2. 导航栏滚动感知 ─────────────────────────────────────────────────────── */
-/* is-scrolled 类由 JS 动态添加 */
 .site-header {
   transition: background 0.5s ease, backdrop-filter 0.5s ease,
               -webkit-backdrop-filter 0.5s ease, height 0.35s ease;
 }
 
-/* ── 3. CTA 按钮 — 波纹点击效果 ─────────────────────────────────────────────
-   .cta-btn 包裹 position:relative + overflow:hidden
-   .cta-ripple 是一个缩放圆形 span                           */
+.route-header.is-scrolled {
+  background: linear-gradient(#071013f2, #071013e8);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+/* ── 3. CTA 按钮 — 波纹点击效果 ───────────────────────────────────────────── */
 .cta-btn {
   position: relative;
   overflow: hidden;
@@ -36,9 +50,11 @@
 .cta-ripple {
   pointer-events: none;
   position: absolute;
-  width: 10px;
-  height: 10px;
-  margin: -5px 0 0 -5px;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
   border-radius: 50%;
   background: rgba(247, 245, 240, 0.28);
   animation: cta-ripple-expand 0.6s cubic-bezier(0.22, 0.8, 0.2, 1) forwards;
@@ -49,8 +65,48 @@
   100% { transform: scale(28);  opacity: 0; }
 }
 
-/* ── 4. 图片淡入 (PageImage)
-   opacity 过渡由 React 内联 style 控制，CSS 此处无需额外声明。 */
+/* ── 4. 页面背景图 / 视频淡入 (PageImage) ─────────────────────────────────── */
+.route-page .page-visual video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.02);
+}
+
+.page-visual-media {
+  opacity: 0;
+  transition: opacity 0.9s cubic-bezier(0.22, 0.8, 0.2, 1);
+}
+
+.page-visual-media.is-loaded {
+  opacity: 1;
+}
+
+.heading-emphasis {
+  font-style: normal;
+  color: var(--paper);
+  border-bottom: 1px solid color-mix(in srgb, var(--cinnabar) 68%, transparent);
+}
+
+.hero-meta {
+  margin: 26px 0 0;
+  font-family: var(--display);
+  font-size: 0.68rem;
+  letter-spacing: 0.16em;
+  opacity: 0.62;
+}
+
+.partner-img-wrap {
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.partner-img-wrap img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+}
 
 /* ── 5. Home overview 卡 — 更丰富的悬停交互 ───────────────────────────────── */
 .home-overview a,
@@ -173,7 +229,17 @@
   transform-origin: right;
 }
 
-/* ── 12. 表单字段 focus 动画（微妙的 outline 扩展） ───────────────────────── */
+/* ── 12. 表单字段 focus 动画与蜜罐隐藏 ─────────────────────────────────────── */
+.honeypot-field {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .form-grid input,
 .form-grid textarea,
 .form-grid select {
@@ -241,6 +307,8 @@
 
 /* ── 14. prefers-reduced-motion 降级 ─────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
+  .page-transition,
+  .page-visual-media,
   .cta-ripple,
   .lang-loading,
   .cta-arrow,
@@ -251,5 +319,10 @@
     animation: none !important;
     transition: none !important;
     transform: none !important;
+  }
+
+  .page-transition,
+  .page-visual-media {
+    opacity: 1 !important;
   }
 }

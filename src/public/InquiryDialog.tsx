@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import type { ContentLocale } from '../content/public-content';
 import { UI_TEXT } from '../i18n/ui';
 
-const intentValues = ['custom-rd', 'co-production', 'licensing', 'white-label', 'per-group', 'training'] as const;
+const intentValues = ['custom-rd', 'co-production', 'licensing', 'white-label', 'per-group', 'training', 'other'] as const;
 
 const dialogCopy = {
   'zh-CN': {
@@ -12,7 +12,7 @@ const dialogCopy = {
     name: '您的称呼', organization: '机构名称', email: '联系邮箱',
     phone: '微信 / 电话（选填）', intent: '合作方式', brief: '项目背景与需求',
     placeholders: ['姓名', '公司 / 机构', 'name@example.com', '微信号或联系电话', '目的地、目标客群、合作目标和大致时间'],
-    modes: ['委托研发', '联合出品', '内容授权', '白标产品', '按团或按人结算', '培训与交付支持'],
+    modes: ['委托研发', '联合出品', '内容授权', '白标产品', '按团或按人结算', '培训与交付支持', '其他合作需求'],
     submit: '提交合作意向', submitting: '正在提交…',
     success: '已收到您的合作咨询。', successBody: '感谢关注，我们会尽快与您联系。', again: '返回网站',
     fieldErrors: {
@@ -31,7 +31,7 @@ const dialogCopy = {
     name: 'Your name', organization: 'Organisation', email: 'Email',
     phone: 'WeChat / phone (optional)', intent: 'Partnership model', brief: 'Project brief',
     placeholders: ['Name', 'Company / organisation', 'name@example.com', 'WeChat ID or phone', 'Destination, audience, objective and approximate timing'],
-    modes: ['Commissioned R&D', 'Co-production', 'Content licensing', 'White label', 'Per group / per guest', 'Training & delivery'],
+    modes: ['Commissioned R&D', 'Co-production', 'Content licensing', 'White label', 'Per group / per guest', 'Training & delivery', 'Other partnership'],
     submit: 'Send inquiry', submitting: 'Sending…',
     success: 'Your inquiry has been received.', successBody: 'Thank you. We will be in touch shortly.', again: 'Return to website',
     fieldErrors: {
@@ -87,7 +87,7 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
       if (event.key !== 'Tab' || !panelRef.current) return;
       const focusable = [
         ...panelRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]',
+          'button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), a[href]',
         ),
       ];
       if (!focusable.length) return;
@@ -156,7 +156,7 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
       message: String(data.get('brief') ?? '').trim(),
       locale,
       sourceUrl: window.location.href,
-      website: '',
+      website: String(data.get('website') ?? ''),
     };
 
     // 提交前全字段校验
@@ -230,6 +230,13 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
             <p className="eyebrow">{text.kicker}</p>
             <h2 id="contact-title">{text.title}</h2>
             <p className="form-description">{text.description}</p>
+            {/* 防机器自动填表蜜罐字段（屏幕外隐藏，不参与键盘 Tab 流） */}
+            <div className="honeypot-field" aria-hidden="true">
+              <label>
+                Website
+                <input name="website" tabIndex={-1} autoComplete="off" />
+              </label>
+            </div>
             <div className="form-grid">
               {/* 姓名 */}
               <label className={fieldErrors.name ? 'has-error' : ''}>

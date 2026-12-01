@@ -10,3 +10,209 @@
 .cms-media-current{display:grid;grid-template-columns:150px 1fr;gap:18px;align-items:center}.cms-media-current>img,.cms-media-placeholder,.cms-video-tile{width:150px;height:100px;object-fit:cover;border:1px solid var(--cms-line);background:#e7e3d9}.cms-media-placeholder,.cms-video-tile{display:grid;place-items:center;color:var(--cms-muted);font-size:10px;letter-spacing:.1em}.cms-media-current>div:last-child{display:grid;gap:6px;justify-items:start}.cms-media-current strong{font-size:12px}.cms-media-current small{font-size:9px;color:var(--cms-muted);overflow-wrap:anywhere}.cms-media-modal .cms-video-tile{width:100%;height:120px}.cms-modal-backdrop{position:fixed;z-index:100;inset:0;display:grid;place-items:center;padding:20px;background:rgba(23,29,26,.76);backdrop-filter:blur(8px)}.cms-media-modal{width:min(960px,100%);max-height:90vh;overflow:auto;padding:30px;background:var(--cms-paper);border:1px solid var(--cms-line);box-shadow:0 30px 100px rgba(0,0,0,.25)}.cms-media-modal>header{display:flex;justify-content:space-between;align-items:start;margin-bottom:25px}.cms-media-modal h2{font:400 28px/1.2 "Noto Serif SC",serif;margin:8px 0}.cms-modal-close{border:0;background:none;font-size:28px}.cms-media-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.cms-media-grid>button{display:grid;text-align:left;gap:6px;padding:8px;border:1px solid var(--cms-line);background:var(--cms-surface)}.cms-media-grid>button.is-selected{border-color:var(--cms-red);box-shadow:inset 0 0 0 1px var(--cms-red)}.cms-media-grid img{width:100%;height:120px;object-fit:cover}.cms-media-grid span{font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cms-media-grid small{font-size:8px;color:var(--cms-muted)}.cms-empty-state{text-align:center;padding:46px 20px;border:1px dashed var(--cms-line);color:var(--cms-muted)}.cms-empty-state strong{color:var(--cms-green)}.cms-empty-state p{font-size:11px}.cms-upload-box{margin-top:26px}.cms-upload-box>small{font-size:9px;color:var(--cms-muted)}
 @media(max-width:980px){.cms-shell{grid-template-columns:1fr;grid-template-rows:64px auto 1fr}.cms-topbar{height:64px;padding:0 16px}.cms-sidebar{position:static;height:auto;border-right:0;border-bottom:1px solid var(--cms-line);padding:15px}.cms-page-title{padding:4px 7px 14px}.cms-sidebar nav{display:flex;overflow-x:auto}.cms-sidebar nav button{flex:0 0 170px}.cms-sidebar-note{display:none}.cms-command-bar{top:64px;padding:10px 18px;flex-wrap:wrap}.cms-save-state{order:5;width:100%;display:flex;justify-content:space-between}.cms-page-fields,.cms-editor-panel{margin:22px 16px;padding:24px}.cms-media-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.cms-topbar>div:first-child>small,.cms-user,.cms-top-actions>a{display:none}.cms-command-bar{position:static}.cms-locale-tabs{width:100%}.cms-locale-tabs button{flex:1}.cms-command-bar>.cms-secondary-button,.cms-command-bar>.cms-primary-button{flex:1}.cms-field-grid{grid-template-columns:1fr}.cms-item-card{padding:17px}.cms-item-card>header{align-items:start;flex-direction:column}.cms-media-current{grid-template-columns:1fr}.cms-media-current>img,.cms-media-placeholder,.cms-media-current>.cms-video-tile{width:100%;height:160px}.cms-media-grid{grid-template-columns:1fr}.cms-login-card{padding:30px 22px}.cms-section-head{flex-wrap:wrap}.cms-section-head h2{font-size:24px}.cms-fieldset{padding:17px}.cms-media-modal{padding:20px}.cms-upload-box input[type="file"]{max-width:100%}}
+
+/* ── 后台多模块导航、合作线索与账号设置面板 ─────────────────────────────── */
+.cms-shell.is-single-column {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cms-module-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  background: #ebe8df;
+  border: 1px solid var(--cms-line);
+}
+
+.cms-module-tabs button {
+  border: 0;
+  background: transparent;
+  padding: 7px 14px;
+  font-size: 12px;
+  color: var(--cms-muted);
+}
+
+.cms-module-tabs button[aria-pressed="true"] {
+  background: var(--cms-surface);
+  color: var(--cms-green);
+  font-weight: 500;
+  box-shadow: 0 2px 8px rgba(38, 50, 45, 0.08);
+}
+
+.cms-subpage {
+  width: min(1160px, 100%);
+  margin: 0 auto;
+  padding-bottom: 80px;
+}
+
+.cms-filter-bar {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr) auto;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.cms-inquiry-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.cms-inquiry-list {
+  display: grid;
+  gap: 8px;
+  max-height: 68vh;
+  overflow-y: auto;
+}
+
+.cms-inquiry-row {
+  display: grid;
+  gap: 6px;
+  text-align: left;
+  padding: 14px 16px;
+  border: 1px solid var(--cms-line);
+  background: #f7f4ed;
+}
+
+.cms-inquiry-row.is-selected {
+  background: var(--cms-surface);
+  border-color: var(--cms-green);
+  box-shadow: inset 3px 0 var(--cms-red);
+}
+
+.cms-inquiry-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.cms-inquiry-row small {
+  font-size: 11px;
+  color: var(--cms-muted);
+  overflow-wrap: anywhere;
+}
+
+.cms-inquiry-detail {
+  padding: 22px;
+  border: 1px solid var(--cms-line);
+  background: #f7f4ed;
+}
+
+.cms-inquiry-detail h3,
+.cms-create-user-form h3 {
+  font: 500 20px/1.3 "Noto Serif SC", serif;
+  margin: 6px 0 0;
+}
+
+.cms-inline-select {
+  width: auto;
+  min-width: 130px;
+}
+
+.cms-meta-kv {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--cms-line);
+  background: var(--cms-surface);
+}
+
+.cms-meta-kv span {
+  display: block;
+  font-size: 10px;
+  color: var(--cms-muted);
+  margin-bottom: 3px;
+}
+
+.cms-meta-kv strong {
+  font-size: 12px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.cms-readonly-box {
+  padding: 14px;
+  border: 1px solid var(--cms-line);
+  background: var(--cms-surface);
+  color: var(--cms-ink);
+  font-size: 13px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+
+.cms-note-form {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.cms-note-form > label {
+  width: 100%;
+}
+
+.cms-notes-list {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cms-line);
+}
+
+.cms-note-card {
+  padding: 12px 14px;
+  border: 1px solid var(--cms-line);
+  background: var(--cms-surface);
+}
+
+.cms-note-card small {
+  font-size: 10px;
+  color: var(--cms-muted);
+}
+
+.cms-note-card p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.cms-user-table {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 26px;
+}
+
+.cms-user-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--cms-line);
+  background: #f7f4ed;
+}
+
+.cms-user-row strong {
+  display: block;
+  font-size: 13px;
+}
+
+.cms-user-row small {
+  font-size: 11px;
+  color: var(--cms-muted);
+}
+
+.cms-create-user-form {
+  padding-top: 22px;
+  border-top: 1px solid var(--cms-line);
+}
+
+@media (max-width: 900px) {
+  .cms-inquiry-layout,
+  .cms-filter-bar,
+  .cms-meta-kv {
+    grid-template-columns: 1fr;
+  }
+}

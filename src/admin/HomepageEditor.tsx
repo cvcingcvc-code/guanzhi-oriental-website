@@ -54,10 +54,12 @@ function validateTranslations(translations: HomepageTranslation[]) {
   return [...new Set(errors)];
 }
 
-export function HomepageEditor({ token, user, onLogout }: {
+export function HomepageEditor({ token, user, onLogout, moduleNav, onDirtyChange }: {
   token: string;
   user: AdminUser;
   onLogout: () => void;
+  moduleNav?: React.ReactNode;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [serverData, setServerData] = useState<AdminHomepageData | null>(null);
   const [translations, setTranslations] = useState<HomepageTranslation[]>([]);
@@ -114,6 +116,7 @@ export function HomepageEditor({ token, user, onLogout }: {
   }, [token]);
 
   useEffect(() => {
+    onDirtyChange?.(dirty);
     const warn = (event: BeforeUnloadEvent) => {
       if (!dirty) return;
       event.preventDefault();
@@ -121,7 +124,7 @@ export function HomepageEditor({ token, user, onLogout }: {
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  }, [dirty, onDirtyChange]);
 
   const currentTranslation = translations.find((translation) => translation.locale === locale);
   const currentBlock = currentTranslation?.blocks.blocks.find((block) => block.type === activeBlock);
@@ -222,6 +225,7 @@ export function HomepageEditor({ token, user, onLogout }: {
   return <div className="cms-shell">
     <header className="cms-topbar">
       <div><span>观止东方</span><small>HOMEPAGE CMS</small></div>
+      {moduleNav}
       <div className="cms-top-actions">
         <a className="cms-secondary-button" href="/" target="_blank" rel="noreferrer">查看官网 ↗</a>
         <span className="cms-user">{user.displayName}<small>{user.role}</small></span>

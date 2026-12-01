@@ -24,6 +24,7 @@ import {
   type ContentLocale,
   type HomeBlock,
   type HomeContent,
+  type PublicMediaReference,
 } from './content/public-content';
 import { UI_TEXT } from './i18n/ui';
 import { InquiryDialog } from './public/InquiryDialog';
@@ -32,7 +33,7 @@ import { blockMap, isRouteAvailable, publicPages } from './public/page-model';
 import './client-overrides.css';
 import './interaction-enhancements.css';
 
-// ─── 页面背景图映射 ───────────────────────────────────────────────────────────
+// ─── 页面默认高清背景图映射（当 CMS 未绑定自定义媒体 assetId 时使用） ──────────
 const pageImages = {
   '/': '/images/client-design/chapter-1.webp',
   '/about': '/images/client-design/chapter-2.webp',
@@ -71,50 +72,75 @@ const uiCopy = {
 
 // ─── 工具函数 ─────────────────────────────────────────────────────────────────
 
-function heading(lines: string[]) {
+function heading(lines: string[], emphasisLine?: number) {
   return lines.map((line, index) => (
     <Fragment key={`${line}-${index}`}>
-      {line}
+      {emphasisLine === index ? <em className="heading-emphasis">{line}</em> : line}
       {index < lines.length - 1 && <br />}
     </Fragment>
   ));
 }
 
-// ─── 图片组件（含加载淡入） ───────────────────────────────────────────────────
+function isVideoMedia(media?: PublicMediaReference) {
+  if (!media) return false;
+  return Boolean(media.mimeType?.startsWith('video/') || /\.mp4($|\?)/i.test(media.url));
+}
+
+// ─── 页面视觉组件（优先渲染 CMS 上传媒体，回退默认设计稿大图，零内联 style） ──
 function PageImage({
   path,
   alt,
+  media,
   eager = false,
 }: {
   path: keyof typeof pageImages;
   alt: string;
+  media?: PublicMediaReference;
   eager?: boolean;
 }) {
   const [loaded, setLoaded] = useState(false);
+  const customMedia = media?.assetId ? media : undefined;
+  const src = customMedia ? customMedia.url : pageImages[path];
 
-  // W-2: 路由切换时重置加载状态，防止旧图闪烁
+  // W-2: 路由或媒体源切换时重置加载状态，防止旧图闪烁
   useEffect(() => {
     setLoaded(false);
-  }, [path]);
+  }, [src]);
+
+  if (customMedia && isVideoMedia(customMedia)) {
+    const posterUrl = customMedia.poster?.assetId ? customMedia.poster.url : pageImages[path];
+    return (
+      <div className="page-visual">
+        <video
+          className={`page-visual-media${loaded ? ' is-loaded' : ''}`}
+          src={customMedia.url}
+          poster={posterUrl}
+          aria-label={alt}
+          autoPlay
+          muted
+          loop
+          playsInline
+          onLoadedData={() => setLoaded(true)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="page-visual">
       <img
-        src={pageImages[path]}
+        className={`page-visual-media${loaded ? ' is-loaded' : ''}`}
+        src={src}
         alt={alt}
         loading={eager ? 'eager' : 'lazy'}
         decoding="async"
         onLoad={() => setLoaded(true)}
-        style={{
-          opacity: loaded ? 1 : 0,
-          transition: 'opacity 0.9s cubic-bezier(0.22, 0.8, 0.2, 1)',
-        }}
       />
     </div>
   );
 }
 
-// ─── CTA 按钮（带点击波纹） ───────────────────────────────────────────────────
+// ─── CTA 按钮（带无内联样式点击波纹） ─────────────────────────────────────────
 function CtaButton({
   cta,
   run,
@@ -124,7 +150,7 @@ function CtaButton({
   run: (cta: ContentCta, trigger: HTMLElement) => void;
   className?: string;
 }) {
-  const [ripple, setRipple] = useState<{ x: number; y: number; id: number } | null>(null);
+  const [rippleId, setRippleId] = useState<number | null>(null);
   // W-1: 用 ref 追踪 timer，卸载时清除防止内存泄漏
   const rippleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -137,11 +163,9 @@ function CtaButton({
   if (!cta) return null;
 
   function handleClick(event: React.MouseEvent<HTMLButtonElement>) {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const id = Date.now();
-    setRipple({ x: event.clientX - rect.left, y: event.clientY - rect.top, id });
+    setRippleId(Date.now());
     if (rippleTimer.current !== null) clearTimeout(rippleTimer.current);
-    rippleTimer.current = setTimeout(() => setRipple(null), 600);
+    rippleTimer.current = setTimeout(() => setRippleId(null), 600);
     run(cta!, event.currentTarget);
   }
 
@@ -149,23 +173,16 @@ function CtaButton({
     <button className={`${className} cta-btn`} onClick={handleClick}>
       {cta.label}
       <span className="cta-arrow">↗</span>
-      {ripple && (
-        <span
-          className="cta-ripple"
-          style={{ left: ripple.x, top: ripple.y }}
-          key={ripple.id}
-        />
-      )}
+      {rippleId !== null && <span className="cta-ripple" key={rippleId} />}
     </button>
   );
 }
 
-// ─── 路由页面过渡包装器 ───────────────────────────────────────────────────────
+// ─── 路由页面过渡包装器（CSS class 驱动，兼容严格 CSP） ───────────────────────
 function PageTransition({ children, pageKey }: { children: React.ReactNode; pageKey: string }) {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    // 下一帧触发 — 确保 CSS transition 生效
     const id = requestAnimationFrame(() => setVisible(true));
     return () => {
       cancelAnimationFrame(id);
@@ -174,14 +191,7 @@ function PageTransition({ children, pageKey }: { children: React.ReactNode; page
   }, [pageKey]);
 
   return (
-    <div
-      style={{
-        opacity: visible ? 1 : 0,
-        transform: visible ? 'translateY(0)' : 'translateY(12px)',
-        transition: 'opacity 0.55s cubic-bezier(0.22, 0.8, 0.2, 1), transform 0.55s cubic-bezier(0.22, 0.8, 0.2, 1)',
-        willChange: 'opacity, transform',
-      }}
-    >
+    <div className={`page-transition${visible ? ' is-visible' : ''}`}>
       {children}
     </div>
   );
@@ -203,8 +213,8 @@ function NotFound({ locale }: { locale: ContentLocale }) {
 }
 
 // ─── 主应用 ───────────────────────────────────────────────────────────────────
-export default function App() {
-  const [home, setHome] = useState<HomeContent>(FALLBACK_HOME_ZH);
+export default function App({ initialHome }: { initialHome?: HomeContent } = {}) {
+  const [home, setHome] = useState<HomeContent>(initialHome ?? FALLBACK_HOME_ZH);
   const [settings, setSettings] = useState(FALLBACK_SETTINGS);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -231,11 +241,12 @@ export default function App() {
 
   // ── 初始数据加载 ────────────────────────────────────────────────────────────
   useEffect(() => {
+    if (initialHome) return;
     const controller = new AbortController();
     void loadHomeContent('zh-CN', controller.signal).then(setHome).catch(() => undefined);
     void loadSiteSettingsOrFallback(controller.signal).then(setSettings);
     return () => { controller.abort(); localeController.current?.abort(); };
-  }, []);
+  }, [initialHome]);
 
   // ── SEO meta 同步 ───────────────────────────────────────────────────────────
   useEffect(() => {
@@ -337,18 +348,8 @@ export default function App() {
         {locale === 'en' ? 'Skip to content' : '跳至正文'}
       </a>
 
-      {/* ── 导航栏（滚动感知 + 毛玻璃） ─────────────────────────────────────── */}
-      <header
-        className={`site-header route-header${scrolled ? ' is-scrolled' : ''}`}
-        style={{
-          background: scrolled
-            ? 'linear-gradient(#071013f2, #071013e8)'
-            : 'linear-gradient(#071013d9, #07101300)',
-          backdropFilter: scrolled ? 'blur(14px)' : 'none',
-          WebkitBackdropFilter: scrolled ? 'blur(14px)' : 'none',
-          transition: 'background 0.5s, backdrop-filter 0.5s',
-        }}
-      >
+      {/* ── 导航栏（滚动感知 + 毛玻璃，纯 CSS 类驱动） ─────────────────────── */}
+      <header className={`site-header route-header${scrolled ? ' is-scrolled' : ''}`}>
         <NavLink className="brand-lockup" to="/" aria-label={ui.homeLabel}>
           <span className="brand-mark">{locale === 'en' ? brandEn : brandZh}</span>
           <span className="brand-en">{locale === 'en' ? brandZh : brandEn}</span>
@@ -377,7 +378,7 @@ export default function App() {
           </div>
         </nav>
 
-        {/* 桌面端语言切换（带 loading spinner） */}
+        {/* 桌面端语言切换（带 loading 状态） */}
         <div className="language-switch" role="group" aria-label={ui.languageLabel}>
           <button
             aria-pressed={locale === 'zh-CN'}
@@ -398,7 +399,7 @@ export default function App() {
           </button>
         </div>
 
-        {/* 移动端汉堡菜单（三段动画） */}
+        {/* 移动端汉堡菜单 */}
         <button
           className={`menu-toggle${menuOpen ? ' is-open' : ''}`}
           aria-label={menuOpen ? ui.menuClose : ui.menuOpen}
@@ -425,11 +426,11 @@ export default function App() {
           element={
             <PageTransition pageKey="home">
               <section id="main-content" className="route-page home-page">
-                <PageImage path="/" alt={hero?.media?.alt ?? ''} eager />
+                <PageImage path="/" media={hero?.media} alt={hero?.media?.alt ?? ''} eager />
                 <div className="route-overlay" />
                 <div className="route-content hero-route-content">
                   <p className="eyebrow">{hero?.eyebrow}</p>
-                  <h1>{heading(hero?.headingLines ?? [locale === 'en' ? brandEn : brandZh])}</h1>
+                  <h1>{heading(hero?.headingLines ?? [locale === 'en' ? brandEn : brandZh], hero?.emphasisLine)}</h1>
                   <p className="lead">{hero?.description ?? text.brandLine}</p>
                   <div className="action-row">
                     <CtaButton cta={hero?.primaryCta} run={runCta} />
@@ -437,6 +438,11 @@ export default function App() {
                       <CtaButton cta={hero.secondaryCta} run={runCta} className="text-action light" />
                     )}
                   </div>
+                  {hero?.meta && (
+                    <p className="hero-meta">
+                      <span>{hero.meta.brandCode}</span> · <span>{hero.meta.locationAndYear}</span>
+                    </p>
+                  )}
                 </div>
                 {/* 首页概览卡 */}
                 <nav className="home-overview" aria-label={text.overview}>
@@ -551,7 +557,7 @@ export default function App() {
             jiangnan ? (
               <PageTransition pageKey="jiangnan">
                 <section id="main-content" className="route-page dark-page">
-                  <PageImage path="/into-jiangnan" alt={jiangnan.media.alt} />
+                  <PageImage path="/into-jiangnan" media={jiangnan.media} alt={jiangnan.media.alt} />
                   <div className="route-overlay" />
                   <article className="route-content">
                     <p className="eyebrow">INTO JIANGNAN</p>
@@ -582,6 +588,16 @@ export default function App() {
                     <div className="partner-grid">
                       {partners.items.map((item) => (
                         <article key={item.id}>
+                          {item.media.assetId && (
+                            <div className="partner-img-wrap">
+                              <img
+                                src={item.media.url}
+                                alt={item.media.alt}
+                                loading="lazy"
+                                decoding="async"
+                              />
+                            </div>
+                          )}
                           <h2>{item.title}</h2>
                           {item.description && <p>{item.description}</p>}
                         </article>

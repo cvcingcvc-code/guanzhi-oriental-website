@@ -80,6 +80,142 @@ export async function uploadMedia(token: string, file: File, altZh: string, altE
   return data;
 }
 
+export type InquiryStatus = 'NEW' | 'CONTACTED' | 'NEGOTIATING' | 'WON' | 'CLOSED';
+
+export type AdminInquiryRow = {
+  id: string;
+  name: string;
+  organization: string;
+  jobTitle: string | null;
+  email: string;
+  contact: string | null;
+  intent: string;
+  message: string | null;
+  locale: string;
+  sourceUrl: string | null;
+  status: InquiryStatus;
+  createdAt: string;
+};
+
+export type AdminInquiryNote = {
+  id: string;
+  inquiryId: string;
+  body: string;
+  authorId: string | null;
+  createdAt: string;
+};
+
+export type AdminInquiryDetail = AdminInquiryRow & {
+  notes: AdminInquiryNote[];
+};
+
+export type AdminUserItem = {
+  id: string;
+  email: string;
+  displayName: string;
+  role: 'ADMIN' | 'EDITOR';
+  active: boolean;
+  lastLoginAt?: string | null;
+  createdAt?: string;
+};
+
+export type AdminSettingRow = {
+  key: string;
+  value: unknown;
+  description: string | null;
+};
+
+export async function loadInquiries(token: string, filters: { status?: string; q?: string } = {}) {
+  const query = new URLSearchParams({ pageSize: '50' });
+  if (filters.status) query.set('status', filters.status);
+  if (filters.q?.trim()) query.set('q', filters.q.trim());
+  return request<AdminInquiryRow[]>(`/api/v1/admin/inquiries?${query}`, {}, token);
+}
+
+export async function loadInquiryDetail(token: string, id: string) {
+  return request<AdminInquiryDetail>(`/api/v1/admin/inquiries/${encodeURIComponent(id)}`, {}, token);
+}
+
+export async function updateInquiryStatus(token: string, id: string, status: InquiryStatus) {
+  return request<AdminInquiryRow>(`/api/v1/admin/inquiries/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  }, token);
+}
+
+export async function addInquiryNote(token: string, id: string, body: string) {
+  return request<AdminInquiryNote>(`/api/v1/admin/inquiries/${encodeURIComponent(id)}/notes`, {
+    method: 'POST',
+    body: JSON.stringify({ body }),
+  }, token);
+}
+
+export async function downloadInquiriesCsv(token: string) {
+  let response: Response;
+  try {
+    response = await fetch('/api/v1/admin/inquiries/export.csv', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    throw new AdminApiError(0, '无法连接服务器，请检查 API 是否运行。');
+  }
+  if (!response.ok) {
+    throw new AdminApiError(response.status, `导出 CSV 失败（${response.status}）`);
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `inquiries-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function changePassword(token: string, currentPassword: string, newPassword: string) {
+  return request<{ updated: boolean }>('/api/v1/admin/auth/password', {
+    method: 'PATCH',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  }, token);
+}
+
+export async function loadAdminSettings(token: string) {
+  return request<AdminSettingRow[]>('/api/v1/admin/settings', {}, token);
+}
+
+export async function saveAdminSetting(token: string, key: string, value: unknown) {
+  return request<AdminSettingRow>(`/api/v1/admin/settings/${encodeURIComponent(key)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ value }),
+  }, token);
+}
+
+export async function loadAdminUsers(token: string) {
+  return request<AdminUserItem[]>('/api/v1/admin/users', {}, token);
+}
+
+export async function createAdminUser(
+  token: string,
+  input: { email: string; password: string; displayName: string; role: 'ADMIN' | 'EDITOR' },
+) {
+  return request<AdminUserItem>('/api/v1/admin/users', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  }, token);
+}
+
+export async function updateAdminUser(
+  token: string,
+  id: string,
+  patch: { role?: 'ADMIN' | 'EDITOR'; active?: boolean; password?: string; displayName?: string },
+) {
+  return request<AdminUserItem>(`/api/v1/admin/users/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  }, token);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

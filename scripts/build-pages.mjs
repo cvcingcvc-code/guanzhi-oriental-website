@@ -4,7 +4,7 @@ import { resolve, extname, join } from 'node:path';
 /**
  * GitHub Pages 预览构建后处理：
  * 1. 把产物中硬编码的绝对资源路径（/images /videos /fonts /assets /og.jpg）
- *    重写为 Pages 项目页子路径（/guanzi-oriental-website/...）
+ *    重写为 Pages 项目页子路径（/guanzhi-oriental-website/...）
  *    —— Vite 只处理自身打包的资源引用，JSX/CSS 数据里的公共路径不会改写。
  * 2. index.html 复制为 404.html：GitHub Pages 对未知路径返回 404.html，
  *    借此实现 SPA 深层路由（/about 等）刷新可用。
@@ -13,7 +13,7 @@ import { resolve, extname, join } from 'node:path';
  * API 调用（/api/v1）不改写：Pages 无后端，前端按设计回退到中文 fallback 内容。
  */
 
-const BASE = '/guanzi-oriental-website/';
+const BASE = '/guanzhi-oriental-website/';
 const client = resolve(process.cwd(), 'dist', 'client');
 const TEXT_EXTS = new Set(['.js', '.css', '.html', '.svg']);
 const PREFIXES = ['/images/', '/videos/', '/fonts/', '/assets/', '/og.'];

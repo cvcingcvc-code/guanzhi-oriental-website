@@ -54,15 +54,14 @@ npm run dev                          # 前端 http://localhost:3000
 
 | 层级 | 技术 |
 |------|------|
-| 前端框架 | React 18 + TypeScript |
+| 前端框架 | React 18 + TypeScript + React Router 7 |
 | 构建 | Vite 6 |
-| 样式 | Tailwind CSS 3 + CSS Custom Properties |
-| 动效 | GSAP 3 (ScrollTrigger) |
-| 后端 | Node.js 24 + Fastify 5 + Zod |
+| 样式与动效 | 原生 CSS Custom Properties + 零内联样式过渡动效（严格 CSP 兼容） |
+| 后端 | Node.js 24 + Fastify 5 + Zod 4 |
 | 数据库 | PostgreSQL 17 + Drizzle ORM |
 | 认证 | JWT（每请求从 DB 重载用户）+ bcrypt |
 | 部署 | Docker Compose + Caddy（自动 TLS） |
-| CI | GitHub Actions（类型检查 + 测试 + 构建 + 依赖审计门禁 + 部署冒烟） |
+| CI | GitHub Actions（前后端类型检查 + 单测 + 构建 + 生产依赖审计门禁 + 容器部署验收） |
 
 ## 项目结构
 
@@ -111,8 +110,9 @@ npm run dev                          # 前端 http://localhost:3000
 ## 测试与质量
 
 ```bash
-npm test                       # 前端 26 测试（vitest + testing-library）
-cd backend && npm test         # 后端 45 测试（node:test）
+npm test                       # 前端 31 测试（vitest + testing-library）
+node --test tests/*.test.js    # 顶层壳层与协议契约测试
+cd backend && npm test         # 后端 48 测试（node:test）
 cd backend && npm run typecheck
 ```
 
