@@ -24,6 +24,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.web
+      args:
+        PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://guanzhi-dongfang.com}
     # 镜像 = Caddy 官方镜像 + 容器内构建的前端静态产物（/srv/www）
     image: guanzhi-webclient-caddy
     restart: unless-stopped
