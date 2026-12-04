@@ -14,7 +14,7 @@ describe('inquiry field limits stay aligned', () => {
     });
   }
   it('keeps all allowed intent values aligned', () => {
-    for (const intent of ['custom-rd', 'co-production', 'licensing', 'white-label', 'per-group', 'training']) {
+    for (const intent of ['custom-rd', 'co-production', 'licensing', 'white-label', 'per-group', 'training', 'other']) {
       assert.match(frontend, new RegExp(intent)); assert.match(backend, new RegExp(intent));
     }
   });

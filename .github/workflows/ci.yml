@@ -35,7 +35,7 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
 
   frontend:
-    name: Frontend build
+    name: Frontend checks & build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -44,7 +44,17 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm test
+      - name: Contract & shell assertions
+        run: node --test tests/*.test.js
       - run: npm run build
+      - name: Verify static SEO and icon assets in dist/client
+        run: |
+          test -f dist/client/robots.txt
+          test -f dist/client/sitemap.xml
+          test -f dist/client/assets/favicon.svg
+      - name: Production dependency audit gate
+        run: npm audit --omit=dev --audit-level=high
 
   diff-check:
     name: Whitespace check
@@ -61,7 +71,7 @@ jobs:
 
   clean-deploy-smoke:
     name: Clean deployment smoke test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -88,7 +98,7 @@ jobs:
 
   prod-compose-smoke:
     name: Production compose validation
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -103,12 +113,8 @@ jobs:
           sed -i 's/^IP_HASH_SALT=.*/IP_HASH_SALT=ci-ip-hash-salt-7f6c4e2a/' .env
       - name: Validate compose.prod.yaml configuration
         run: docker compose -f compose.prod.yaml config --quiet
-      # 无需手动构建前端：caddy 服务构建 Dockerfile.web（容器内 npm build）
       - name: Start production stack
         run: docker compose -f compose.prod.yaml up --build -d --wait api db
-      # Caddy 域名块自动启用 HTTP->HTTPS 重定向：80 端口一律 308，验证必须走 HTTPS。
-      # CI 里 SITE_DOMAIN=CORS_ORIGINS=https://localhost → Caddy 证书只签给 localhost，
-      # 因此 SNI/Host 必须用 localhost（--resolve 固定解析），-k 跳过自签校验。
       - name: Verify API health through Caddy (HTTPS, expect 200)
         run: |
           docker compose -f compose.prod.yaml up -d caddy --wait
@@ -123,8 +129,12 @@ jobs:
         run: |
           test "$(curl -k --silent --output /dev/null --write-out '%{http_code}' --resolve localhost:443:127.0.0.1 https://localhost/)" = "200"
           curl -k --fail --silent --resolve localhost:443:127.0.0.1 https://localhost/ | grep -o '<div id="root"></div>'
+          test "$(curl -k --silent --output /dev/null --write-out '%{http_code}' --resolve localhost:443:127.0.0.1 https://localhost/robots.txt)" = "200"
+          test "$(curl -k --silent --output /dev/null --write-out '%{http_code}' --resolve localhost:443:127.0.0.1 https://localhost/sitemap.xml)" = "200"
       - name: Verify Caddyfile syntax
         run: docker compose -f compose.prod.yaml exec -T caddy caddy validate --config /etc/caddy/Caddyfile
+      - name: Container acceptance (CMS / inquiry / media / backup / persistence)
+        run: bash scripts/ci/docker-acceptance.sh
       - name: Show service logs on failure
         if: failure()
         run: docker compose -f compose.prod.yaml logs --no-color

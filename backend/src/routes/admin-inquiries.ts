@@ -13,7 +13,10 @@ const querySchema = z.object({ page: z.coerce.number().int().min(1).default(1), 
 function filters(query: z.infer<typeof querySchema>) {
   const values = [];
   if (query.status) values.push(eq(inquiries.status, query.status));
-  if (query.q) values.push(or(ilike(inquiries.name, `%${query.q}%`), ilike(inquiries.organization, `%${query.q}%`), ilike(inquiries.email, `%${query.q}%`))!);
+  if (query.q) {
+    const escaped = query.q.replace(/[\\%_]/g, '\\$&');
+    values.push(or(ilike(inquiries.name, `%${escaped}%`), ilike(inquiries.organization, `%${escaped}%`), ilike(inquiries.email, `%${escaped}%`))!);
+  }
   return values.length ? and(...values) : undefined;
 }
 
