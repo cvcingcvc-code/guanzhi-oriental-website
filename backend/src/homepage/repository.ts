@@ -1,10 +1,11 @@
+import { activeAssetsQuery } from '../media/repository.js';
 import { isDeepStrictEqual } from 'node:util';
-import { and, desc, eq, inArray, isNull, max, sql } from 'drizzle-orm';
+import { and, desc, eq, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { homeContentDocumentSchema, localeSchema } from '../content/contract.js';
 import { mediaAssetIds } from '../content/public-dto.js';
 import { db } from '../db/client.js';
-import { auditLogs, mediaAssets, pages, pageRevisions, pageTranslations } from '../db/schema.js';
+import { auditLogs, pages, pageRevisions, pageTranslations } from '../db/schema.js';
 
 function normalizeHomeDocument(document: z.infer<typeof homeContentDocumentSchema>): z.infer<typeof homeContentDocumentSchema> {
   const normalized = structuredClone(document);
@@ -114,13 +115,6 @@ export function homepageAssetIds(translations: HomepageTranslations) {
 export function inactiveHomepageAssetIds(referencedAssetIds: string[], activeAssetIds: string[]) {
   const activeIds = new Set(activeAssetIds);
   return referencedAssetIds.filter((id) => !activeIds.has(id));
-}
-
-export function activeHomepageAssetsQuery(executor: Pick<typeof db, 'select'>, assetIds: string[]) {
-  return executor.select({ id: mediaAssets.id }).from(mediaAssets).where(and(
-    inArray(mediaAssets.id, assetIds),
-    isNull(mediaAssets.deletedAt),
-  )).for('share');
 }
 
 function pageSummary(page: typeof pages.$inferSelect): HomepagePageSummary {
@@ -241,7 +235,7 @@ export function createHomepageRepository(database: typeof db = db): HomepageRepo
         const translations = latestDraft.translations;
         const referencedAssetIds = homepageAssetIds(translations);
         if (referencedAssetIds.length > 0) {
-          const activeAssets = await activeHomepageAssetsQuery(tx, referencedAssetIds);
+          const activeAssets = await activeAssetsQuery(tx, referencedAssetIds);
           const inactiveIds = inactiveHomepageAssetIds(referencedAssetIds, activeAssets.map((asset) => asset.id));
           if (inactiveIds.length > 0) throw new HomepageInactiveMediaError(inactiveIds);
         }

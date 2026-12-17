@@ -1,30 +1,38 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { and, desc, eq, max } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { pages, pageRevisions, pageTranslations } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, parse } from '../lib/http.js';
-import { contentDocumentSchema, homeContentDocumentSchema } from '../content/contract.js';
+import { contentDocumentSchema, localeSchema } from '../content/contract.js';
+import { mediaAssetIds } from '../content/public-dto.js';
+import { activeAssetsQuery } from '../media/repository.js';
 
 const translationSchema = z.object({
-  locale: z.enum(['zh-CN', 'en']),
+  locale: localeSchema,
   title: z.string().trim().min(1).max(200),
   seoTitle: z.string().trim().max(200).nullable().optional(),
   seoDescription: z.string().trim().max(500).nullable().optional(),
   blocks: contentDocumentSchema,
 });
-const pageWriteSchema = z.object({ slug: z.string().trim().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(120), translations: z.array(translationSchema).min(1).max(2) })
-  .superRefine((input, context) => {
-    if (input.slug !== 'home') return;
-    input.translations.forEach((translation, index) => {
-      const result = homeContentDocumentSchema.safeParse(translation.blocks);
-      if (!result.success) {
-        context.addIssue({ code: 'custom', path: ['translations', index, 'blocks'], message: 'home 页面必须包含完整首页 Typed Blocks' });
-      }
-    });
-  });
+const pageSchema = z.object({
+  slug: z.string().trim().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(120),
+  translations: z.array(translationSchema).min(1).max(2).refine(
+    (items) => new Set(items.map((item) => item.locale)).size === items.length, '语言版本不能重复',
+  ),
+});
+const editSchema = pageSchema.extend({ baseRevision: z.number().int().nonnegative().optional() });
+const publishSchema = z.object({ revision: z.number().int().nonnegative().optional() }).strict();
 const idSchema = z.uuid();
+const requestedSlugSchema = z.object({ slug: z.string().trim() });
+
+function checkRequestedSlug(body: unknown) {
+  const result = requestedSlugSchema.safeParse(body);
+  if (result.success) preventGenericHomepageWrite(undefined, result.data.slug);
+}
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type PageInput = z.infer<typeof pageSchema>;
 
 export function preventGenericHomepageWrite(currentSlug: string | undefined, requestedSlug?: string) {
   if (currentSlug === 'home' || requestedSlug === 'home') {
@@ -32,25 +40,49 @@ export function preventGenericHomepageWrite(currentSlug: string | undefined, req
   }
 }
 
-function requestedHomepage(input: unknown) {
-  return Boolean(input && typeof input === 'object' && typeof (input as { slug?: unknown }).slug === 'string'
-    && (input as { slug: string }).slug.trim() === 'home');
-}
-
-async function getPage(id: string) {
-  const [page] = await db.select().from(pages).where(eq(pages.id, id)).limit(1);
+// All reads of the editable state and subsequent writes share the same page lock.
+// Legacy snapshots have no kind. Their current translations are already in the table.
+async function readPage(tx: Transaction, id: string, lock: 'share' | 'update') {
+  const [page] = await tx.select().from(pages).where(eq(pages.id, id)).for(lock);
   if (!page) throw new HttpError(404, '页面不存在');
-  const translations = await db.select().from(pageTranslations).where(eq(pageTranslations.pageId, id));
-  return { ...page, translations };
+  if (lock === 'update') preventGenericHomepageWrite(page.slug);
+  const [latest] = await tx.select({ revision: pageRevisions.revision, snapshot: pageRevisions.snapshot })
+    .from(pageRevisions).where(eq(pageRevisions.pageId, id)).orderBy(desc(pageRevisions.revision)).limit(1);
+  const snapshot = latest?.snapshot;
+  const pending = snapshot && typeof snapshot === 'object' && 'kind' in snapshot && snapshot.kind === 'page-draft'
+    ? pageSchema.parse(snapshot) : undefined;
+  const translations = pending?.translations ??
+    await tx.select().from(pageTranslations).where(eq(pageTranslations.pageId, id));
+  return {
+    ...page, slug: pending?.slug ?? page.slug, translations, revision: latest?.revision ?? 0,
+    source: pending || page.status === 'DRAFT' ? 'draft' : 'published',
+    pending: Boolean(pending),
+  };
 }
 
-type RevisionDb = Pick<typeof db, 'select' | 'insert'>;
+async function saveRevision(tx: Transaction, pageId: string, revision: number, actor: string, kind: 'page-draft' | 'page-published', input: PageInput) {
+  await tx.insert(pageRevisions).values({
+    pageId, revision, createdBy: actor, snapshot: { kind, slug: input.slug, translations: input.translations },
+  });
+}
 
-async function saveRevision(tx: RevisionDb, pageId: string, actorId: string) {
-  const [current] = await tx.select({ value: max(pageRevisions.revision) }).from(pageRevisions).where(eq(pageRevisions.pageId, pageId));
-  const [page] = await tx.select().from(pages).where(eq(pages.id, pageId)).limit(1);
-  const translations = await tx.select().from(pageTranslations).where(eq(pageTranslations.pageId, pageId));
-  await tx.insert(pageRevisions).values({ pageId, revision: (current?.value ?? 0) + 1, snapshot: { ...page, translations }, createdBy: actorId });
+function checkRevision(expected: number | undefined, current: number) {
+  if (expected !== current) throw new HttpError(409, '请先读取并确认最新页面版本', { currentRevision: current });
+}
+
+async function publishTranslations(tx: Transaction, id: string, translations: PageInput['translations']) {
+  if (translations.length !== 2) throw new HttpError(422, '发布前必须同时提供中文和英文内容');
+  const ids = [...new Set(translations.flatMap(({ blocks }) => mediaAssetIds(blocks)))];
+  if (ids.length) {
+    const active = await activeAssetsQuery(tx, ids);
+    if (active.length !== ids.length) throw new HttpError(422, '页面引用了不存在或已删除的媒体');
+  }
+  for (const translation of translations) {
+    const { locale, ...fields } = translation;
+    await tx.insert(pageTranslations).values({ ...translation, pageId: id }).onConflictDoUpdate({
+      target: [pageTranslations.pageId, pageTranslations.locale], set: fields,
+    });
+  }
 }
 
 const routes: FastifyPluginAsync = async (app) => {
@@ -60,64 +92,71 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.get('/:id', { schema: { tags: ['后台-页面'], summary: '页面详情', security: [{ bearerAuth: [] }] } }, async (request) => {
     const id = parse(idSchema, (request.params as { id: string }).id);
-    return { ok: true, data: await getPage(id) };
+    return { ok: true, data: await db.transaction((tx) => readPage(tx, id, 'share')) };
   });
 
   app.post('/', { schema: { tags: ['后台-页面'], summary: '新建双语页面', security: [{ bearerAuth: [] }] } }, async (request, reply) => {
-    if (requestedHomepage(request.body)) preventGenericHomepageWrite(undefined, 'home');
-    const input = parse(pageWriteSchema, request.body);
-    preventGenericHomepageWrite(undefined, input.slug);
-    const created = await db.transaction(async (tx) => {
-      const [page] = await tx.insert(pages).values({ slug: input.slug, createdBy: request.user.sub, updatedBy: request.user.sub }).returning();
+    checkRequestedSlug(request.body);
+    const input = parse(pageSchema, request.body);
+    const actor = request.user.sub;
+    const data = await db.transaction(async (tx) => {
+      const [page] = await tx.insert(pages).values({ slug: input.slug, createdBy: actor, updatedBy: actor }).returning();
       if (!page) throw new Error('Failed to create page');
-      await tx.insert(pageTranslations).values(input.translations.map((item) => ({ ...item, pageId: page.id })));
-      await saveRevision(tx, page.id, request.user.sub);
-      return page;
+      await saveRevision(tx, page.id, 1, actor, 'page-draft', input);
+      await audit(request, 'CREATE', 'page', page.id, undefined, { revision: 1 }, tx);
+      return readPage(tx, page.id, 'share');
     });
-    await audit(request, 'CREATE', 'page', created.id, undefined, input);
-    return reply.code(201).send({ ok: true, data: await getPage(created.id) });
+    return reply.code(201).send({ ok: true, data });
   });
 
-  app.put('/:id', { schema: { tags: ['后台-页面'], summary: '更新页面并保留版本', security: [{ bearerAuth: [] }] } }, async (request) => {
+  app.put('/:id', { schema: { tags: ['后台-页面'], summary: '保存页面草稿', security: [{ bearerAuth: [] }] } }, async (request) => {
     const id = parse(idSchema, (request.params as { id: string }).id);
-    const before = await getPage(id);
-    preventGenericHomepageWrite(before.slug, requestedHomepage(request.body) ? 'home' : undefined);
-    const input = parse(pageWriteSchema, request.body);
-    preventGenericHomepageWrite(undefined, input.slug);
-    await db.transaction(async (tx) => {
-      await tx.update(pages).set({ slug: input.slug, updatedBy: request.user.sub }).where(eq(pages.id, id));
-      for (const translation of input.translations) {
-        await tx.insert(pageTranslations).values({ ...translation, pageId: id }).onConflictDoUpdate({
-          target: [pageTranslations.pageId, pageTranslations.locale],
-          set: { title: translation.title, seoTitle: translation.seoTitle, seoDescription: translation.seoDescription, blocks: translation.blocks },
-        });
+    checkRequestedSlug(request.body);
+    const input = parse(editSchema, request.body);
+    const actor = request.user.sub;
+    const data = await db.transaction(async (tx) => {
+      const before = await readPage(tx, id, 'update');
+      if (before.revision > 0 || input.baseRevision !== undefined) checkRevision(input.baseRevision, before.revision);
+      const translations = new Map(z.array(translationSchema).parse(before.translations).map((row) => [row.locale, row]));
+      for (const change of input.translations) {
+        translations.set(change.locale, { ...translations.get(change.locale), ...change });
       }
-      await saveRevision(tx, id, request.user.sub);
+      const revision = before.revision + 1;
+      await tx.update(pages).set({ updatedBy: actor }).where(eq(pages.id, id));
+      await saveRevision(tx, id, revision, actor, 'page-draft', { slug: input.slug, translations: [...translations.values()] });
+      await audit(request, 'SAVE_DRAFT', 'page', id, { revision: before.revision }, { revision }, tx);
+      return readPage(tx, id, 'share');
     });
-    const after = await getPage(id);
-    await audit(request, 'UPDATE', 'page', id, before, after);
-    return { ok: true, data: after };
+    return { ok: true, data };
   });
 
   app.post('/:id/publish', { schema: { tags: ['后台-页面'], summary: '发布页面', security: [{ bearerAuth: [] }] }, preHandler: app.requireAdmin }, async (request) => {
     const id = parse(idSchema, (request.params as { id: string }).id);
-    const before = await getPage(id);
-    preventGenericHomepageWrite(before.slug);
-    const locales = new Set(before.translations.map((item) => item.locale));
-    if (!locales.has('zh-CN') || !locales.has('en')) throw new HttpError(422, '发布前必须同时提供中文和英文内容');
-    await db.update(pages).set({ status: 'PUBLISHED', publishedAt: new Date(), updatedBy: request.user.sub }).where(eq(pages.id, id));
-    const after = await getPage(id);
-    await audit(request, 'PUBLISH', 'page', id, before, after);
-    return { ok: true, data: after };
+    const { revision } = parse(publishSchema, request.body ?? {});
+    const actor = request.user.sub;
+    const data = await db.transaction(async (tx) => {
+      const before = await readPage(tx, id, 'update');
+      if (before.pending || revision !== undefined) checkRevision(revision, before.revision);
+      const input = parse(pageSchema, before);
+      preventGenericHomepageWrite(undefined, input.slug);
+      await publishTranslations(tx, id, input.translations);
+      await tx.update(pages).set({ slug: input.slug, status: 'PUBLISHED', publishedAt: new Date(), updatedBy: actor }).where(eq(pages.id, id));
+      await saveRevision(tx, id, before.revision + 1, actor, 'page-published', input);
+      await audit(request, 'PUBLISH', 'page', id, { revision: before.revision }, { revision: before.revision + 1 }, tx);
+      return readPage(tx, id, 'share');
+    });
+    return { ok: true, data };
   });
 
   app.post('/:id/unpublish', { schema: { tags: ['后台-页面'], summary: '撤回为草稿', security: [{ bearerAuth: [] }] }, preHandler: app.requireAdmin }, async (request) => {
     const id = parse(idSchema, (request.params as { id: string }).id);
-    const before = await getPage(id);
-    preventGenericHomepageWrite(before.slug);
-    await db.update(pages).set({ status: 'DRAFT', updatedBy: request.user.sub }).where(eq(pages.id, id));
-    await audit(request, 'UNPUBLISH', 'page', id);
-    return { ok: true, data: await getPage(id) };
+    const data = await db.transaction(async (tx) => {
+      const before = await readPage(tx, id, 'update');
+      await tx.update(pages).set({ status: 'DRAFT', publishedAt: null, updatedBy: request.user.sub }).where(eq(pages.id, id));
+      await audit(request, 'UNPUBLISH', 'page', id, { revision: before.revision }, undefined, tx);
+      return readPage(tx, id, 'share');
+    });
+    return { ok: true, data };
   });
 
   app.get('/:id/revisions', { schema: { tags: ['后台-页面'], summary: '页面版本历史', security: [{ bearerAuth: [] }] } }, async (request) => {

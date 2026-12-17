@@ -11,12 +11,12 @@ const {
   HomepageInactiveMediaError,
   HomepageRevisionConflictError,
   HomepageRevisionNotFoundError,
-  activeHomepageAssetsQuery,
   homepageAssetIds,
   inactiveHomepageAssetIds,
   homepageTranslationsEqual,
   homepageTranslationsSchema,
 } = await import('../src/homepage/repository.js');
+const { activeAssetsQuery } = await import('../src/media/repository.js');
 const { createAdminHomepageRoutes } = await import('../src/routes/admin-homepage.js');
 const { preventGenericHomepageWrite } = await import('../src/routes/admin-pages.js');
 const { HttpError } = await import('../src/lib/http.js');
@@ -189,7 +189,7 @@ test('规范化内容比较识别已发布状态，并完整收集去重的 asse
 });
 
 test('发布媒体查询包含 active 条件和 FOR SHARE 行锁', () => {
-  const query = activeHomepageAssetsQuery(db, [assetId]).toSQL();
+  const query = activeAssetsQuery(db, [assetId]).toSQL();
   assert.match(query.sql, /deleted_at.*is null/i);
   assert.match(query.sql, /for share/i);
 });

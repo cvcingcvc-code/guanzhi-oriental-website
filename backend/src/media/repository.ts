@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { mediaAssets, pageTranslations } from '../db/schema.js';
 import type { NewMediaAsset } from './service.js';
@@ -21,6 +21,13 @@ export interface MediaRepository {
   softDeleteIfUnreferenced(id: string): Promise<
     { status: 'deleted'; row: MediaAsset } | { status: 'not-found' } | { status: 'referenced' }
   >;
+}
+
+export function activeAssetsQuery(executor: Pick<typeof db, 'select'>, assetIds: string[]) {
+  return executor.select({ id: mediaAssets.id }).from(mediaAssets).where(and(
+    inArray(mediaAssets.id, assetIds),
+    isNull(mediaAssets.deletedAt),
+  )).for('share');
 }
 
 export function activeMediaForUpdateQuery(executor: Pick<typeof db, 'select'>, id: string) {

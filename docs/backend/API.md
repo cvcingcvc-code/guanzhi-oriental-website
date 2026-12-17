@@ -151,12 +151,19 @@ Homepage CMS 只使用以下专用端点：
 | GET | `/admin/pages` | 页面列表 |
 | GET | `/admin/pages/{id}` | 页面及所有语言版本 |
 | POST | `/admin/pages` | 新建页面 |
-| PUT | `/admin/pages/{id}` | 更新页面并生成版本快照 |
+| PUT | `/admin/pages/{id}` | 保存草稿，已发布的地址和内容保持不变 |
 | POST | `/admin/pages/{id}/publish` | 发布；必须同时有中英文 |
 | POST | `/admin/pages/{id}/unpublish` | 撤回为草稿 |
 | GET | `/admin/pages/{id}/revisions` | 版本历史 |
 
-页面写入结构：
+**通用页面的版本约定**（不适用于 `home`，首页沿用上方专用接口）
+
+- 新建页面会生成第一个草稿。详情的 `status` 说明是否有对外发布的内容，`source` 说明当前读到的是草稿还是已发布内容，`pending` 标记是否有待发布快照。列表中的地址在发布前不随草稿改名。
+- 修改前读取详情，将最新的 `revision` 作为 `baseRevision` 传入 PUT。无历史版本的旧页面首次编辑可省略。可只更新一种语言，未提交的语言保持原样，同一语言不能重复。
+- 管理员发布时传入 `{"revision": 3}`，数字替换为审核的最新版本号。存在草稿时缺少版本号、版本过期均返回 `409`。更新前在客户端重新读取并人工核对。发布会生成新版本，同时检查双语内容和媒体是否可用，缺失时返回 `422`。
+- 历史快照继续保留，新快照使用 `kind` 区分 `page-draft` 与 `page-published`。创建、编辑、发布和撤回均与审计记录一起提交。撤回后公共接口返回 `404`，保留编辑内容。
+
+新建页面示例（更新时在顶层增加 `baseRevision`）
 
 ```json
 {

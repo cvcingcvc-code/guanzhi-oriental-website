@@ -107,3 +107,63 @@ test('concurrent administrator deactivation always leaves one active administrat
     admin = await login('admin@example.test', password);
   }
 });
+
+function translation(locale: string, title: string) {
+  return { locale, title, blocks: { version: 1, blocks: [{ type: 'lead', order: 10, text: title }] } };
+}
+
+test('editing a published bilingual page keeps the live version until the reviewed revision is published', async () => {
+  const translations = [translation('zh-CN', '原文'), translation('en', 'Original')];
+  const input = { slug: 'test-page', translations };
+  const created = await call(editor, 'POST', 'admin/pages', 201, input);
+  const page = 'admin/pages/' + created.id;
+  const publicPage = 'content/pages/test-page';
+  await call('', 'GET', publicPage, 404);
+  const live = await call(admin, 'POST', page + '/publish', 200, { revision: created.revision });
+
+  const edits = { slug: input.slug, translations: [translation('zh-CN', '修订稿')] };
+  await call(editor, 'PUT', page, 409, edits);
+  const draft = await call(editor, 'PUT', page, 200, { ...edits, baseRevision: live.revision });
+  assert.equal((await call('', 'GET', publicPage, 200)).title, '原文');
+  assert.equal((await call(editor, 'GET', page, 200)).source, 'draft');
+  assert.equal(draft.translations.length, 2);
+  assert.equal(draft.translations.find((row: { locale: string }) => row.locale === 'en').title, 'Original');
+  const renamed = await call(editor, 'PUT', page, 200, { ...edits, slug: 'revised', baseRevision: draft.revision });
+  await call(editor, 'PUT', page, 409, { ...edits, baseRevision: draft.revision });
+  await call(editor, 'POST', page + '/publish', 403, { revision: renamed.revision });
+  await call(admin, 'POST', page + '/publish', 409, { revision: draft.revision });
+  await call(admin, 'POST', page + '/publish', 409);
+  assert.equal((await call('', 'GET', publicPage, 200)).title, '原文');
+  await call('', 'GET', 'content/pages/revised', 404);
+  await call(admin, 'POST', page + '/publish', 200, { revision: renamed.revision });
+  await call('', 'GET', publicPage, 404);
+  assert.equal((await call('', 'GET', 'content/pages/revised', 200)).title, '修订稿');
+  assert.equal((await call('', 'GET', 'content/pages/revised?locale=en', 200)).title, 'Original');
+  await call(admin, 'POST', page + '/unpublish', 200);
+  await call('', 'GET', 'content/pages/revised', 404);
+});
+
+test('duplicate languages and missing media cannot be published', async () => {
+  const zh = translation('zh-CN', '素材');
+  await call(editor, 'POST', 'admin/pages', 422, { slug: 'duplicate', translations: [zh, zh] });
+  const hero = {
+    type: 'hero', order: 10, eyebrow: 'Intro', headingLines: ['Hello'], description: 'Demo',
+    primaryCta: { action: 'inquiry', target: 'contact', label: 'Contact' },
+    media: { assetId: randomUUID(), alt: { 'zh-CN': '图片' } },
+  };
+  const page = await call(editor, 'POST', 'admin/pages', 201, {
+    slug: 'media-test', translations: [{ ...zh, blocks: { version: 1, blocks: [hero] } }, translation('en', 'English')],
+  });
+  await call(admin, 'POST', 'admin/pages/' + page.id + '/publish', 422, { revision: page.revision });
+  await call('', 'GET', 'content/pages/media-test', 404);
+});
+
+test('a failed audit insert rolls back the accompanying page write', async () => {
+  await pool.query("alter table audit_logs add constraint test_audit_failure check(entity_type <> 'page') not valid");
+  try {
+    await call(admin, 'POST', 'admin/pages', 500, { slug: 'rolled-back', translations: [translation('en', 'Test')] });
+    assert.equal((await pool.query("select id from pages where slug = 'rolled-back'")).rowCount, 0);
+  } finally {
+    await pool.query('alter table audit_logs drop constraint test_audit_failure');
+  }
+});
