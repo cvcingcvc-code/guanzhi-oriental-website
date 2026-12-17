@@ -67,7 +67,9 @@ function looksLikeSvg(data: Uint8Array) {
 
 async function inspect(data: Uint8Array, declaredMimeType: string) {
   if (looksLikeSvg(data) || declaredMimeType.toLowerCase() === 'image/svg+xml') throw new HttpError(415, '首期 CMS 禁止上传 SVG');
-  const detected = await fileTypeFromBuffer(data);
+  const detected = await fileTypeFromBuffer(data).catch(() => {
+    throw new HttpError(415, '无法识别文件内容，请检查文件是否完整');
+  });
   const supported = detected ? allowed[detected.mime as keyof typeof allowed] : undefined;
   if (!detected || !supported) throw new HttpError(415, '文件内容不是受支持的 JPEG、PNG、WebP、AVIF、MP4 或 PDF');
   if (declaredMimeType.toLowerCase() !== detected.mime) throw new HttpError(415, `文件声明类型与真实内容不一致（真实类型：${detected.mime}）`);
@@ -75,7 +77,9 @@ async function inspect(data: Uint8Array, declaredMimeType: string) {
   let width: number | undefined;
   let height: number | undefined;
   if (supported.category === 'image') {
-    const metadata = await sharp(data, { failOn: 'error', limitInputPixels: 100_000_000 }).metadata();
+    const metadata = await sharp(data, { failOn: 'error', limitInputPixels: 100_000_000 }).metadata().catch(() => {
+      throw new HttpError(415, '图片损坏或像素尺寸超过限制');
+    });
     width = metadata.width;
     height = metadata.height;
     if (!width || !height) throw new HttpError(415, '无法读取图片尺寸');
@@ -90,8 +94,7 @@ function safeOriginalName(name: string) {
 export class MediaService {
   constructor(private readonly repository: MediaRepository, private readonly storage: StorageAdapter) {}
 
-  private async dto(row: MediaAsset): Promise<AdminMediaDto> {
-    const referenced = await this.repository.isReferenced(row.id);
+  private dto(row: MediaAsset, referenced: boolean): AdminMediaDto {
     return {
       id: row.id,
       name: row.originalName,
@@ -108,7 +111,10 @@ export class MediaService {
   }
 
   async list() {
-    return Promise.all((await this.repository.listActive()).map((row) => this.dto(row)));
+    const rows = await this.repository.listActive();
+    if (!rows.length) return [];
+    const referenced = await this.repository.referencedIds();
+    return rows.map((row) => this.dto(row, referenced.has(row.id)));
   }
 
   async upload(input: MediaUpload) {
@@ -133,7 +139,7 @@ export class MediaService {
       await this.storage.delete(storageKey);
       throw error;
     }
-    return this.dto(row);
+    return this.dto(row, false);
   }
 
   async delete(id: string) {

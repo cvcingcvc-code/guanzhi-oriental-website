@@ -1,15 +1,26 @@
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { mediaAssets, pageTranslations } from '../db/schema.js';
+import { mediaAssets, pageRevisions, pageTranslations } from '../db/schema.js';
 import type { NewMediaAsset } from './service.js';
 
 export type MediaAsset = typeof mediaAssets.$inferSelect;
 
-function containsAssetId(value: unknown, assetId: string): boolean {
-  if (Array.isArray(value)) return value.some((item) => containsAssetId(item, assetId));
-  if (!value || typeof value !== 'object') return false;
-  const record = value as Record<string, unknown>;
-  return record.assetId === assetId || Object.values(record).some((item) => containsAssetId(item, assetId));
+// Fetch only IDs, once per list or deletion. A superseded draft must not pin its files forever.
+async function referencedIds(executor: Pick<typeof db, 'execute'>) {
+  const result = await executor.execute<{ id: string }>(sql`
+    with latest as (
+      select distinct on (page_id) snapshot
+      from ${pageRevisions} order by page_id, revision desc
+    ), documents as (
+      select blocks as doc from ${pageTranslations}
+      union all
+      select snapshot->'translations' from latest
+      where snapshot->>'kind' in ('homepage-draft', 'page-draft')
+    )
+    select distinct lower(asset.id #>> '{}') as id
+    from documents cross join lateral jsonb_path_query(doc, '$.**.assetId') as asset(id)
+  `);
+  return new Set(result.rows.map(({ id }) => id));
 }
 
 export interface MediaRepository {
@@ -17,7 +28,7 @@ export interface MediaRepository {
   findActive(id: string): Promise<MediaAsset | undefined>;
   findActiveByStorageKey(storageKey: string): Promise<MediaAsset | undefined>;
   create(input: NewMediaAsset): Promise<MediaAsset>;
-  isReferenced(id: string): Promise<boolean>;
+  referencedIds(): Promise<ReadonlySet<string>>;
   softDeleteIfUnreferenced(id: string): Promise<
     { status: 'deleted'; row: MediaAsset } | { status: 'not-found' } | { status: 'referenced' }
   >;
@@ -54,16 +65,14 @@ export const mediaRepository: MediaRepository = {
     if (!row) throw new Error('Failed to save media');
     return row;
   },
-  async isReferenced(id) {
-    const rows = await db.select({ blocks: pageTranslations.blocks }).from(pageTranslations);
-    return rows.some((row) => containsAssetId(row.blocks, id));
+  referencedIds() {
+    return referencedIds(db);
   },
   async softDeleteIfUnreferenced(id) {
     return db.transaction(async (tx) => {
       const [row] = await activeMediaForUpdateQuery(tx, id);
       if (!row) return { status: 'not-found' };
-      const rows = await tx.select({ blocks: pageTranslations.blocks }).from(pageTranslations);
-      if (rows.some((translation) => containsAssetId(translation.blocks, id))) return { status: 'referenced' };
+      if ((await referencedIds(tx)).has(row.id)) return { status: 'referenced' };
       await tx.update(mediaAssets).set({ deletedAt: new Date() }).where(and(eq(mediaAssets.id, id), isNull(mediaAssets.deletedAt)));
       return { status: 'deleted', row };
     });

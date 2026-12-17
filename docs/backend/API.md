@@ -235,7 +235,7 @@ Homepage 草稿隔离同样复用现有结构：`page_translations` 是已发布
 
 允许上传：JPEG、PNG、WebP、AVIF、MP4、PDF；首期明确禁止 SVG。服务端按文件内容识别真实 MIME，并拒绝声明 MIME 与真实类型不一致的文件。图片上限 12 MiB、PDF 20 MiB、视频 50 MiB，multipart 总上限 50 MiB。
 
-图片入库时记录真实 `mimeType`、`sizeBytes`、`width`、`height`。Admin Media DTO 返回稳定的公开字段和 URL，不返回 `storageKey` 或服务器路径。软删除前会阻止仍被页面 Content Document 引用的媒体。
+图片入库时记录真实 `mimeType`、`sizeBytes`、`width`、`height`。Admin Media DTO 返回稳定的公开字段和 URL，不返回 `storageKey` 或服务器路径。软删除时会检查页面翻译和首页、通用页面的最新草稿。仍被引用时返回 `409`。已被后续草稿替换的历史快照不阻止删除。文件类型无法识别或图片元数据损坏时返回 `415`。
 
 ## 6. 常用状态码
 

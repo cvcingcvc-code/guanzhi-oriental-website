@@ -10,7 +10,7 @@ export const localizedTextSchema = z.object({
 }).strict();
 
 const mediaCoreSchema = z.object({
-  assetId: z.uuid().optional(),
+  assetId: z.uuid().toLowerCase().optional(),
   fallbackUrl: z.string().trim().regex(/^\/(?!\/)/, 'fallbackUrl 必须是站点相对 URL').optional(),
   alt: localizedTextSchema,
   mimeType: z.string().trim().max(100).optional(),

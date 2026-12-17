@@ -167,3 +167,24 @@ test('a failed audit insert rolls back the accompanying page write', async () =>
     await pool.query('alter table audit_logs drop constraint test_audit_failure');
   }
 });
+
+test('media deletion respects the current draft but ignores superseded snapshots', async () => {
+  const assetId = randomUUID();
+  await pool.query(`insert into media_assets(id,storage_key,original_name,mime_type,size_bytes)
+    values ($1,'test/example.jpg','example.jpg','image/jpeg',100)`, [assetId]);
+  const block = {
+    type: 'jiangnan', order: 10, headingLines: ['Jiangnan'], description: 'Demo',
+    media: { assetId, alt: { 'zh-CN': '图片' } },
+  };
+  const page = await call(editor, 'POST', 'admin/pages', 201, {
+    slug: 'draft-asset', translations: [{ ...translation('en', 'Photo'), blocks: { version: 1, blocks: [block] } }],
+  });
+  const [item] = await call(editor, 'GET', 'admin/media', 200);
+  assert.deepEqual(item.usage, { referenced: true, deletable: false });
+  await call(editor, 'DELETE', 'admin/media/' + assetId, 409);
+  await call(editor, 'PUT', 'admin/pages/' + page.id, 200, {
+    slug: page.slug, baseRevision: page.revision, translations: [translation('en', 'No photo')],
+  });
+  await call(editor, 'DELETE', 'admin/media/' + assetId, 200);
+  await call(editor, 'DELETE', 'admin/media/' + assetId, 404);
+});

@@ -43,7 +43,7 @@ class MemoryRepository implements MediaRepository {
     this.rows.push(row);
     return row;
   }
-  async isReferenced() { return this.referenced; }
+  async referencedIds() { return new Set(this.referenced ? [mediaId] : []); }
   async softDeleteIfUnreferenced(id: string) {
     const row = this.rows.find((item) => item.id === id && !item.deletedAt);
     if (!row) return { status: 'not-found' as const };
@@ -143,11 +143,11 @@ test('未引用媒体可软删除并移除公开对象，已引用媒体被阻�
   assert.deepEqual(await service.list(), []);
 });
 
-test('删除决策与软删除由 repository 原子完成，不依赖预先 isReferenced 结果', async () => {
+test('删除决策与软删除由 repository 原子完成，不依赖预先 referencedIds 结果', async () => {
   const { service, repository } = setup();
   await service.upload({ data: await png(), declaredMimeType: 'image/png', originalName: 'race.png', uploadedBy: userId });
   let directReferenceChecks = 0;
-  repository.isReferenced = async () => { directReferenceChecks += 1; return false; };
+  repository.referencedIds = async () => { directReferenceChecks += 1; return new Set(); };
   repository.referenced = true;
   await assert.rejects(() => service.delete(mediaId), (error: unknown) => error instanceof HttpError && error.statusCode === 409);
   assert.equal(directReferenceChecks, 0);
@@ -164,4 +164,24 @@ test('storage URL resolver 不泄露本地根路径', async () => {
   const storage = new MemoryStorage();
   assert.equal(storage.publicUrl('2026-08/id.png'), 'https://media.example.test/uploads/2026-08/id.png');
   assert.equal(storage.publicUrl('2026-08/id.png').includes('C:\\'), false);
+});
+
+test('媒体列表批量读取引用，查询次数不随文件数量增加', async () => {
+  const { service, repository } = setup();
+  await service.upload({ data: await png(), declaredMimeType: 'image/png', originalName: 'a.png', uploadedBy: userId });
+  repository.rows.push({ ...repository.rows[0]!, id: userId, originalName: 'b.png' });
+  let reads = 0;
+  repository.referencedIds = async () => { reads++; return new Set([mediaId]); };
+  assert.deepEqual((await service.list()).map((item) => item.usage.deletable), [false, true]);
+  assert.equal(reads, 1);
+});
+
+test('损坏的图片作为不支持的上传返回，不写入磁盘', async () => {
+  const { service, storage } = setup();
+  const broken = (await png()).subarray(0, 22);
+  await assert.rejects(
+    service.upload({ data: broken, declaredMimeType: 'image/png', originalName: 'broken.png', uploadedBy: userId }),
+    (error: unknown) => error instanceof HttpError && error.statusCode === 415,
+  );
+  assert.equal(storage.files.size, 0);
 });
