@@ -53,3 +53,17 @@ test('管理接口的未登录响应不可缓存，校验错误保持 API 格式
   assert.equal(invalid.statusCode, 400);
   assert.equal(invalid.json().error.code, 'REQUEST_ERROR');
 });
+
+test('会话查询失败不会误报登录过期或泄漏账号数据', async (t) => {
+  const { pool } = await import('../src/db/client.js');
+  const app = await buildApp();
+  t.after(() => app.close());
+  t.mock.method(pool, 'query', async () => { throw new Error('private fixture'); });
+  const token = app.jwt.sign({
+    sub: '00000000-0000-4000-8000-000000000001', name: 'Fixture', role: 'ADMIN', email: 'fixture@example.test', sessionVersion: 0,
+  });
+  const response = await app.inject({ url: '/api/v1/admin/auth/me', headers: { authorization: 'Bearer ' + token } });
+  assert.equal(response.statusCode, 500);
+  assert.equal(response.json().error.code, 'INTERNAL_ERROR');
+  assert.doesNotMatch(response.body, /private fixture|select|users/i);
+});

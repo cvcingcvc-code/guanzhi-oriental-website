@@ -86,16 +86,14 @@ async function publishTranslations(tx: Transaction, id: string, translations: Pa
 }
 
 const routes: FastifyPluginAsync = async (app) => {
-  app.addHook('preHandler', app.authenticate);
+  app.get('/', { preHandler: app.authenticate, schema: { tags: ['后台-页面'], summary: '页面列表', security: [{ bearerAuth: [] }] } }, async () => ({ ok: true, data: await db.select().from(pages).orderBy(desc(pages.updatedAt)) }));
 
-  app.get('/', { schema: { tags: ['后台-页面'], summary: '页面列表', security: [{ bearerAuth: [] }] } }, async () => ({ ok: true, data: await db.select().from(pages).orderBy(desc(pages.updatedAt)) }));
-
-  app.get('/:id', { schema: { tags: ['后台-页面'], summary: '页面详情', security: [{ bearerAuth: [] }] } }, async (request) => {
+  app.get('/:id', { preHandler: app.authenticate, schema: { tags: ['后台-页面'], summary: '页面详情', security: [{ bearerAuth: [] }] } }, async (request) => {
     const id = parse(idSchema, (request.params as { id: string }).id);
     return { ok: true, data: await db.transaction((tx) => readPage(tx, id, 'share')) };
   });
 
-  app.post('/', { schema: { tags: ['后台-页面'], summary: '新建双语页面', security: [{ bearerAuth: [] }] } }, async (request, reply) => {
+  app.post('/', { preHandler: app.authenticate, schema: { tags: ['后台-页面'], summary: '新建双语页面', security: [{ bearerAuth: [] }] } }, async (request, reply) => {
     checkRequestedSlug(request.body);
     const input = parse(pageSchema, request.body);
     const actor = request.user.sub;
@@ -109,7 +107,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return reply.code(201).send({ ok: true, data });
   });
 
-  app.put('/:id', { schema: { tags: ['后台-页面'], summary: '保存页面草稿', security: [{ bearerAuth: [] }] } }, async (request) => {
+  app.put('/:id', { preHandler: app.authenticate, schema: { tags: ['后台-页面'], summary: '保存页面草稿', security: [{ bearerAuth: [] }] } }, async (request) => {
     const id = parse(idSchema, (request.params as { id: string }).id);
     checkRequestedSlug(request.body);
     const input = parse(editSchema, request.body);
@@ -159,7 +157,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true, data };
   });
 
-  app.get('/:id/revisions', { schema: { tags: ['后台-页面'], summary: '页面版本历史', security: [{ bearerAuth: [] }] } }, async (request) => {
+  app.get('/:id/revisions', { preHandler: app.authenticate, schema: { tags: ['后台-页面'], summary: '页面版本历史', security: [{ bearerAuth: [] }] } }, async (request) => {
     const id = parse(idSchema, (request.params as { id: string }).id);
     return { ok: true, data: await db.select().from(pageRevisions).where(eq(pageRevisions.pageId, id)).orderBy(desc(pageRevisions.revision)) };
   });
