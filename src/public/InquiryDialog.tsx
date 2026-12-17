@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ContentLocale } from '../content/public-content';
 import { UI_TEXT } from '../i18n/ui';
 
@@ -55,12 +55,17 @@ type Props = {
   returnFocus: HTMLElement | null;
 };
 
-export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Props) {
+export function InquiryDialog({ open, ...props }: Props) {
+  // Unmounting also discards any personal details when the user closes the panel.
+  return open ? <InquiryPanel {...props} /> : null;
+}
+
+function InquiryPanel({ locale, email, onClose, returnFocus }: Omit<Props, 'open'>) {
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const successCloseRef = useRef<HTMLButtonElement>(null);
   const submittingRef = useRef(false);
-  // W-4: 保存 fetch AbortController，弹窗关闭或组件卸载时中断飞行中的请求
+
   const fetchController = useRef<AbortController | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -74,14 +79,9 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
   const ui = UI_TEXT[locale];
 
   // ── 弹窗生命周期管理（焦点/键盘/body 滚动） ──────────────────────────────
-  useEffect(() => {
-    if (!open) return;
-    setSubmitted(false);
-    setGlobalError('');
-    setFieldErrors({});
-    setBriefLen(0);
+  useLayoutEffect(() => {
     document.body.classList.add('overlay-open');
-    const focusTimer = window.setTimeout(() => closeRef.current?.focus(), 0);
+    closeRef.current?.focus({ preventScroll: true });
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
       if (event.key !== 'Tab' || !panelRef.current) return;
@@ -93,7 +93,10 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
       if (!focusable.length) return;
       const first = focusable[0]!;
       const last = focusable[focusable.length - 1]!;
-      if (event.shiftKey && document.activeElement === first) {
+      if (!panelRef.current.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -103,18 +106,18 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
     };
     document.addEventListener('keydown', handleKey);
     return () => {
-      window.clearTimeout(focusTimer);
       document.removeEventListener('keydown', handleKey);
       document.body.classList.remove('overlay-open');
-      // W-4: 弹窗关闭时中断仍在飞行中的请求
+
       fetchController.current?.abort();
-      returnFocus?.focus();
+      fetchController.current = null;
+      returnFocus?.focus({ preventScroll: true });
     };
-  }, [open, onClose, returnFocus]);
+  }, [onClose, returnFocus]);
 
   useEffect(() => {
-    if (open && submitted) requestAnimationFrame(() => successCloseRef.current?.focus());
-  }, [open, submitted]);
+    if (submitted) successCloseRef.current?.focus();
+  }, [submitted]);
 
   // ── 单字段实时验证（blur 时触发） ────────────────────────────────────────
   function validateField(name: keyof FieldErrors, value: string): string {
@@ -132,6 +135,13 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
       default:
         return '';
     }
+  }
+
+  function errorProps(name: keyof FieldErrors) {
+    return {
+      'aria-invalid': Boolean(fieldErrors[name]),
+      'aria-describedby': fieldErrors[name] ? `inquiry-error-${name}` : undefined,
+    };
   }
 
   function handleBlur(event: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) {
@@ -167,15 +177,21 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
       phone: payload.contact ? validateField('phone', payload.contact) : '',
       brief: validateField('brief', payload.message),
     };
+    setGlobalError('');
     setFieldErrors(errors);
-    if (Object.values(errors).some(Boolean)) return;
+    const firstError = (Object.keys(errors) as Array<keyof FieldErrors>).find((key) => errors[key]);
+    if (firstError) {
+      const field = form.elements.namedItem(firstError);
+      if (field instanceof HTMLElement) field.focus();
+      return;
+    }
 
     submittingRef.current = true;
     setSubmitting(true);
-    setGlobalError('');
-    // W-4: 创建 AbortController 并保存，以便弹窗关闭时中断请求
+
     const controller = new AbortController();
     fetchController.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 20_000);
     try {
       const response = await fetch('/api/v1/inquiries', {
         method: 'POST',
@@ -184,30 +200,28 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
         signal: controller.signal,
       });
       const result = await response.json().catch(() => null) as { ok?: boolean } | null;
+      if (controller.signal.aborted) throw controller.signal.reason;
       if (!response.ok || !result?.ok) {
-        if (response.status === 429) throw new Error(ui.inquiry.rateError);
-        if (response.status >= 500) throw new Error(ui.inquiry.serverError);
-        throw new Error(ui.inquiry.validationError);
+        setGlobalError(response.status === 429 ? ui.inquiry.rateError
+          : response.status >= 500 ? ui.inquiry.serverError : ui.inquiry.validationError);
+        return;
       }
       form.reset();
-      setBriefLen(0);
       setSubmitted(true);
-    } catch (reason) {
-      // W-4: AbortError 是弹窗主动关闭触发的，不显示给用户
-      if (reason instanceof Error && reason.name === 'AbortError') return;
-      setGlobalError(
-        reason instanceof Error && !/fetch|network/i.test(reason.message)
-          ? reason.message
-          : ui.inquiry.networkError(email),
-      );
+    } catch {
+      if (fetchController.current === controller) setGlobalError(ui.inquiry.networkError(email));
     } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
+      window.clearTimeout(timeout);
+      if (fetchController.current === controller) {
+        fetchController.current = null;
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
     }
   }
 
   return (
-    <div className={`contact-sheet${open ? ' is-open' : ''}`} aria-hidden={!open}>
+    <div className="contact-sheet">
       <button className="sheet-backdrop" aria-label={ui.inquiry.close} onClick={onClose} tabIndex={-1} />
       <section ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="contact-title">
         <button ref={closeRef} className="sheet-close" aria-label={ui.inquiry.close} onClick={onClose}>
@@ -221,12 +235,12 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
             <h2 id="contact-title">{text.success}</h2>
             <p>{text.successBody}</p>
             <button ref={successCloseRef} className="primary-action" onClick={onClose}>
-              {text.again}<span>→</span>
+              {text.again}<span aria-hidden="true">→</span>
             </button>
           </div>
         ) : (
           /* ── 表单 ─────────────────────────────────────────────────────── */
-          <form onSubmit={submit} noValidate>
+          <form onSubmit={submit} noValidate aria-busy={submitting}>
             <p className="eyebrow">{text.kicker}</p>
             <h2 id="contact-title">{text.title}</h2>
             <p className="form-description">{text.description}</p>
@@ -237,12 +251,13 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
                 <input name="website" tabIndex={-1} autoComplete="off" />
               </label>
             </div>
-            <div className="form-grid">
+            <fieldset disabled={submitting} className="form-grid">
               {/* 姓名 */}
               <label className={fieldErrors.name ? 'has-error' : ''}>
                 {text.name}
                 <input
                   name="name"
+                  {...errorProps('name')}
                   autoComplete="name"
                   required
                   minLength={2}
@@ -251,7 +266,7 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
                   onBlur={handleBlur}
                   onChange={() => setFieldErrors((p) => ({ ...p, name: '' }))}
                 />
-                {fieldErrors.name && <span className="field-error">{fieldErrors.name}</span>}
+                {fieldErrors.name && <span id="inquiry-error-name" className="field-error">{fieldErrors.name}</span>}
               </label>
 
               {/* 机构 */}
@@ -259,6 +274,7 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
                 {text.organization}
                 <input
                   name="organization"
+                  {...errorProps('organization')}
                   autoComplete="organization"
                   required
                   minLength={2}
@@ -267,7 +283,7 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
                   onBlur={handleBlur}
                   onChange={() => setFieldErrors((p) => ({ ...p, organization: '' }))}
                 />
-                {fieldErrors.organization && <span className="field-error">{fieldErrors.organization}</span>}
+                {fieldErrors.organization && <span id="inquiry-error-organization" className="field-error">{fieldErrors.organization}</span>}
               </label>
 
               {/* 邮箱 */}
@@ -275,6 +291,7 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
                 {text.email}
                 <input
                   name="email"
+                  {...errorProps('email')}
                   type="email"
                   autoComplete="email"
                   required
@@ -283,7 +300,7 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
                   onBlur={handleBlur}
                   onChange={() => setFieldErrors((p) => ({ ...p, email: '' }))}
                 />
-                {fieldErrors.email && <span className="field-error">{fieldErrors.email}</span>}
+                {fieldErrors.email && <span id="inquiry-error-email" className="field-error">{fieldErrors.email}</span>}
               </label>
 
               {/* 微信/电话（可选） */}
@@ -291,6 +308,7 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
                 {text.phone}
                 <input
                   name="phone"
+                  {...errorProps('phone')}
                   autoComplete="tel"
                   minLength={6}
                   maxLength={100}
@@ -298,7 +316,7 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
                   onBlur={handleBlur}
                   onChange={() => setFieldErrors((p) => ({ ...p, phone: '' }))}
                 />
-                {fieldErrors.phone && <span className="field-error">{fieldErrors.phone}</span>}
+                {fieldErrors.phone && <span id="inquiry-error-phone" className="field-error">{fieldErrors.phone}</span>}
               </label>
 
               {/* 合作方式 */}
@@ -321,6 +339,7 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
                 </span>
                 <textarea
                   name="brief"
+                  {...errorProps('brief')}
                   rows={4}
                   required
                   minLength={6}
@@ -332,9 +351,9 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
                     if (fieldErrors.brief) setFieldErrors((p) => ({ ...p, brief: '' }));
                   }}
                 />
-                {fieldErrors.brief && <span className="field-error">{fieldErrors.brief}</span>}
+                {fieldErrors.brief && <span id="inquiry-error-brief" className="field-error">{fieldErrors.brief}</span>}
               </label>
-            </div>
+            </fieldset>
 
             {/* 全局错误 */}
             {globalError && (
@@ -344,7 +363,7 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
             {/* 提交按钮 */}
             <button className="primary-action form-submit" type="submit" disabled={submitting}>
               {submitting ? text.submitting : text.submit}
-              <span className={`cta-arrow${submitting ? ' spin' : ''}`}>→</span>
+              <span aria-hidden="true" className={`cta-arrow${submitting ? ' spin' : ''}`}>→</span>
             </button>
           </form>
         )}
