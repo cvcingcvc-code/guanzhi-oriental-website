@@ -26,6 +26,7 @@ export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
   email: varchar('email', { length: 254 }).notNull(),
   passwordHash: text('password_hash').notNull(),
+  sessionVersion: integer('session_version').notNull().default(0),
   displayName: varchar('display_name', { length: 80 }).notNull(),
   role: userRole('role').notNull().default('EDITOR'),
   active: boolean('active').notNull().default(true),

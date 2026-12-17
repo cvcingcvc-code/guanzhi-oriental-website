@@ -11,6 +11,7 @@ export type CurrentAuthUser = {
   displayName: string;
   role: 'ADMIN' | 'EDITOR';
   active: boolean;
+  sessionVersion: number;
 };
 
 export type CurrentUserLoader = (id: string) => Promise<CurrentAuthUser | undefined>;
@@ -22,6 +23,7 @@ async function loadCurrentUser(id: string) {
     displayName: users.displayName,
     role: users.role,
     active: users.active,
+    sessionVersion: users.sessionVersion,
   }).from(users).where(eq(users.id, id)).limit(1);
   return user;
 }
@@ -29,9 +31,11 @@ async function loadCurrentUser(id: string) {
 export function createAuthPlugin(findCurrentUser: CurrentUserLoader = loadCurrentUser) {
   const plugin: FastifyPluginAsync = async (app) => {
     async function verifyCurrentUser(request: FastifyRequest) {
-      await request.jwtVerify();
-      const user = await findCurrentUser(request.user.sub);
-      if (!user?.active) throw new Error('inactive user');
+      const claims = await request.jwtVerify<{ sub: string; sessionVersion: number }>();
+      const user = await findCurrentUser(claims.sub);
+      if (!user?.active || !Number.isSafeInteger(claims.sessionVersion) || claims.sessionVersion !== user.sessionVersion) {
+        throw new Error('inactive user or expired session');
+      }
       request.user = { sub: user.id, email: user.email, role: user.role, name: user.displayName };
     }
 

@@ -1,10 +1,11 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { compare, hash } from 'bcryptjs';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { users } from '../db/schema.js';
 import { config } from '../config.js';
+import { newPasswordSchema } from '../lib/password.js';
 import { audit } from '../lib/audit.js';
 import { HttpError, parse } from '../lib/http.js';
 
@@ -15,7 +16,7 @@ const loginSchema = z.object({
 
 const passwordChangeSchema = z.object({
   currentPassword: z.string().min(8).max(200),
-  newPassword: z.string().min(12).max(200),
+  newPassword: newPasswordSchema,
 }).strict().refine((data) => data.currentPassword !== data.newPassword, {
   path: ['newPassword'],
   message: '新密码不能与当前密码相同',
@@ -25,6 +26,7 @@ export type AuthUserRecord = {
   id: string;
   email: string;
   passwordHash: string;
+  sessionVersion: number;
   displayName: string;
   role: 'ADMIN' | 'EDITOR';
   active: boolean;
@@ -34,8 +36,7 @@ export interface AuthRepository {
   findByEmail(email: string): Promise<AuthUserRecord | undefined>;
   findById(id: string): Promise<AuthUserRecord | undefined>;
   touchLastLogin(id: string): Promise<void>;
-  updatePasswordHash(id: string, passwordHash: string): Promise<void>;
-  recordPasswordChange(request: FastifyRequest, userId: string): Promise<void>;
+  changePassword(request: FastifyRequest, user: AuthUserRecord, passwordHash: string): Promise<void>;
 }
 
 const defaultAuthRepository: AuthRepository = {
@@ -50,11 +51,17 @@ const defaultAuthRepository: AuthRepository = {
   async touchLastLogin(id) {
     await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, id));
   },
-  async updatePasswordHash(id, passwordHash) {
-    await db.update(users).set({ passwordHash }).where(eq(users.id, id));
-  },
-  async recordPasswordChange(request, userId) {
-    await audit(request, 'PASSWORD_CHANGE', 'user', userId);
+  async changePassword(request, user, passwordHash) {
+    await db.transaction(async (tx) => {
+      const [updated] = await tx.update(users).set({
+        passwordHash,
+        sessionVersion: sql`${users.sessionVersion} + 1`,
+      }).where(and(
+        eq(users.id, user.id), eq(users.active, true), eq(users.sessionVersion, user.sessionVersion),
+      )).returning({ id: users.id });
+      if (!updated) throw new HttpError(409, '账号状态已变化，请重新登录');
+      await audit(request, 'PASSWORD_CHANGE', 'user', user.id, undefined, undefined, tx);
+    });
   },
 };
 
@@ -79,7 +86,7 @@ export function createAuthRoutes(repository: AuthRepository = defaultAuthReposit
       }
       await repository.touchLastLogin(user.id);
       const token = app.jwt.sign(
-        { sub: user.id, email: user.email, role: user.role, name: user.displayName },
+        { sub: user.id, email: user.email, role: user.role, name: user.displayName, sessionVersion: user.sessionVersion },
         { expiresIn: config.JWT_EXPIRES_IN },
       );
       return {
@@ -123,8 +130,7 @@ export function createAuthRoutes(repository: AuthRepository = defaultAuthReposit
         throw new HttpError(401, '当前密码不正确');
       }
       const nextHash = await hash(input.newPassword, 12);
-      await repository.updatePasswordHash(user.id, nextHash);
-      await repository.recordPasswordChange(request, user.id);
+      await repository.changePassword(request, user, nextHash);
       return { ok: true, data: { updated: true } };
     });
   };

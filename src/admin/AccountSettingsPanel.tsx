@@ -15,15 +15,16 @@ export function AccountSettingsPanel({
   token,
   user,
   onUnauthorized,
+  onPasswordChanged,
 }: {
   token: string;
   user: AdminUser;
   onUnauthorized: () => void;
+  onPasswordChanged: () => void;
 }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [pwSaving, setPwSaving] = useState(false);
-  const [pwNotice, setPwNotice] = useState('');
   const [pwError, setPwError] = useState('');
 
   const [contactEmail, setContactEmail] = useState('');
@@ -81,14 +82,17 @@ export function AccountSettingsPanel({
 
   const submitPassword = async (event: FormEvent) => {
     event.preventDefault();
+    if (new TextEncoder().encode(newPassword).length > 72) {
+      setPwError('新密码按 UTF-8 编码不能超过 72 字节。');
+      return;
+    }
     setPwSaving(true);
-    setPwNotice('');
     setPwError('');
     try {
       await changePassword(token, currentPassword, newPassword);
       setCurrentPassword('');
       setNewPassword('');
-      setPwNotice('登录密码已成功更新。');
+      onPasswordChanged();
     } catch (caught) {
       if (caught instanceof AdminApiError && caught.status === 401 && caught.message === '请先登录') {
         onUnauthorized();
@@ -137,6 +141,10 @@ export function AccountSettingsPanel({
   const submitCreateUser = async (event: FormEvent) => {
     event.preventDefault();
     if (!isAdmin) return;
+    if (new TextEncoder().encode(newUserPassword).length > 72) {
+      setUserError('初始密码按 UTF-8 编码不能超过 72 字节。');
+      return;
+    }
     setUserSubmitting(true);
     setUserNotice('');
     setUserError('');
@@ -168,9 +176,14 @@ export function AccountSettingsPanel({
     setUserError('');
     try {
       const updated = await updateAdminUser(token, item.id, { active: !item.active });
+      if (item.id === user.id && !updated.active) {
+        onUnauthorized();
+        return;
+      }
       setUsersList((prev) => prev.map((u) => (u.id === updated.id ? { ...u, active: updated.active } : u)));
       setUserNotice(`账号 ${updated.email} 已${updated.active ? '启用' : '停用'}。`);
     } catch (caught) {
+      if (caught instanceof AdminApiError && caught.status === 401) return onUnauthorized();
       setUserError(caught instanceof Error ? caught.message : '更新账号状态失败');
     }
   };
@@ -186,7 +199,6 @@ export function AccountSettingsPanel({
           </div>
           <span className="cms-status-badge">{user.email} · {user.role}</span>
         </header>
-        {pwNotice && <div className="cms-alert is-success" role="status">{pwNotice}</div>}
         {pwError && <div className="cms-alert is-error" role="alert">{pwError}</div>}
         <form className="cms-block-form" onSubmit={(event) => void submitPassword(event)}>
           <div className="cms-field-grid">
@@ -203,7 +215,7 @@ export function AccountSettingsPanel({
               />
             </label>
             <label className="cms-field">
-              <span>新密码（至少 12 位） <b>*</b></span>
+              <span>新密码（至少 12 位，最多 72 字节） <b>*</b></span>
               <input
                 type="password"
                 autoComplete="new-password"
@@ -320,7 +332,7 @@ export function AccountSettingsPanel({
                 <input required minLength={2} maxLength={80} value={newName} onChange={(e) => setNewName(e.target.value)} />
               </label>
               <label className="cms-field">
-                <span>初始密码（至少 12 位） <b>*</b></span>
+                <span>初始密码（至少 12 位，最多 72 字节） <b>*</b></span>
                 <input type="password" required minLength={12} maxLength={200} value={newUserPassword} onChange={(e) => setNewUserPassword(e.target.value)} />
               </label>
               <label className="cms-field">

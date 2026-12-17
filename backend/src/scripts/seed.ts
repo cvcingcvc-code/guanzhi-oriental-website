@@ -1,4 +1,5 @@
 import { hash } from 'bcryptjs';
+import { newPasswordSchema } from '../lib/password.js';
 import { eq, sql } from 'drizzle-orm';
 import { db, closeDatabase } from '../db/client.js';
 import { pages, pageTranslations, siteSettings, users } from '../db/schema.js';
@@ -217,6 +218,7 @@ const content = [
 try {
   let [admin] = await db.select().from(users).where(sql`lower(${users.email}) = ${email}`).limit(1);
   if (!admin) {
+    if (!newPasswordSchema.safeParse(password).success) throw new Error('New ADMIN_PASSWORD must be at least 12 characters and at most 72 UTF-8 bytes');
     [admin] = await db.insert(users).values({ email, passwordHash: await hash(password, 12), displayName: '网站管理员', role: 'ADMIN' }).returning();
     console.log(`Created admin: ${email}`);
   }

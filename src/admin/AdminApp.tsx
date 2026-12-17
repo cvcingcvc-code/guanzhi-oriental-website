@@ -16,11 +16,13 @@ export default function AdminApp() {
   // token before rendering the editor.
   const [user, setUser] = useState<AdminUser | null>(null);
   const [validating, setValidating] = useState(Boolean(token));
+  const [loginNotice, setLoginNotice] = useState('');
   const [validationError, setValidationError] = useState('');
   const [activeModule, setActiveModule] = useState<AdminModule>('homepage');
   const [homepageDirty, setHomepageDirty] = useState(false);
 
   const signIn = (nextToken: string, nextUser: AdminUser) => {
+    setLoginNotice('');
     sessionStorage.setItem(TOKEN_KEY, nextToken);
     setToken(nextToken);
     setUser(nextUser);
@@ -54,7 +56,7 @@ export default function AdminApp() {
       const verifiedUser = await getMe(candidateToken);
       setUser(verifiedUser);
     } catch (caught) {
-      if (caught instanceof AdminApiError && caught.status === 0) {
+      if (caught instanceof AdminApiError && (caught.status === 0 || caught.status >= 500)) {
         setValidationError(caught.message);
       } else {
         sessionStorage.removeItem(TOKEN_KEY);
@@ -81,7 +83,7 @@ export default function AdminApp() {
   </main>;
 
   if (!token || !user) {
-    return <AdminLogin onSuccess={signIn} />;
+    return <AdminLogin onSuccess={signIn} notice={loginNotice} />;
   }
 
   const moduleNav = (
@@ -118,7 +120,10 @@ export default function AdminApp() {
       {activeModule === 'inquiries' ? (
         <InquiriesPanel token={token} onUnauthorized={signOut} />
       ) : (
-        <AccountSettingsPanel token={token} user={user} onUnauthorized={signOut} />
+        <AccountSettingsPanel token={token} user={user} onUnauthorized={signOut} onPasswordChanged={() => {
+          signOut();
+          setLoginNotice('密码已更新，所有会话均已失效。请使用新密码登录。');
+        }} />
       )}
     </div>
   );

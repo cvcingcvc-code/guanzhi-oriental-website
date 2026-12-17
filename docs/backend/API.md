@@ -138,6 +138,8 @@ Homepage CMS 只使用以下专用端点：
 
 `baseRevision`/`revision` 是 optimistic lock。服务端 revision 已变化时返回 `409`；客户端必须重新读取并人工处理，不可自动覆盖。GET/PUT 接受 `ADMIN` 和 `EDITOR`，publish 必须由服务端限制为 `ADMIN`。`contentStatus` 只是文案审批元数据，不阻止发布。
 
+账号密码变更、管理员重置密码和账号停用会递增 `users.session_version`，旧令牌下次请求返回 `401`，重新启用账号也不会恢复旧会话。更新前先应用 `0001_session_version` 迁移；升级前签发的无版本令牌需要重新登录。新密码至少 12 位且 UTF-8 编码不超过 72 字节。修改自己的密码成功后，后台会清除当前会话并引导重新登录。管理员账号写入与审计在同一事务内，最后一名启用管理员不能被停用或降为编辑。
+
 后台 UI 使用登录 JWT，保存在当前标签页 `sessionStorage`，刷新时调用 `/admin/auth/me` 校验；退出或 `401` 时清除。完整编辑与 QA 约定见 [`../homepage-cms.md`](../homepage-cms.md)。
 
 ### 既有通用页面 API

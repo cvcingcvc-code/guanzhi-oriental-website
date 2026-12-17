@@ -33,8 +33,8 @@ async function buildTestApp(usersMap: Map<string, CurrentAuthUser>) {
 
 test('站点设置 RBAC 与 Schema 校验：禁止 EDITOR 写入，校验已知配置键格式', async () => {
   const usersMap = new Map<string, CurrentAuthUser>([
-    [adminId, { id: adminId, email: 'admin@example.test', displayName: 'Admin', role: 'ADMIN', active: true }],
-    [editorId, { id: editorId, email: 'editor@example.test', displayName: 'Editor', role: 'EDITOR', active: true }],
+    [adminId, { id: adminId, email: 'admin@example.test', displayName: 'Admin', role: 'ADMIN', active: true, sessionVersion: 0 }],
+    [editorId, { id: editorId, email: 'editor@example.test', displayName: 'Editor', role: 'EDITOR', active: true, sessionVersion: 0 }],
   ]);
   const app = await buildTestApp(usersMap);
   const saved = new Map<string, unknown>();
@@ -54,8 +54,8 @@ test('站点设置 RBAC 与 Schema 校验：禁止 EDITOR 写入，校验已知�
   }), { prefix: '/api/v1/admin/settings' });
 
   await app.ready();
-  const adminToken = app.jwt.sign({ sub: adminId, email: 'admin@example.test', role: 'ADMIN', name: 'Admin' });
-  const editorToken = app.jwt.sign({ sub: editorId, email: 'editor@example.test', role: 'EDITOR', name: 'Editor' });
+  const adminToken = app.jwt.sign({ sessionVersion: 0, sub: adminId, email: 'admin@example.test', role: 'ADMIN', name: 'Admin' });
+  const editorToken = app.jwt.sign({ sessionVersion: 0, sub: editorId, email: 'editor@example.test', role: 'EDITOR', name: 'Editor' });
 
   // EDITOR 读取允许（200），但修改必须拒绝（403）
   assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/settings', headers: { authorization: `Bearer ${editorToken}` } })).statusCode, 200);
@@ -103,22 +103,21 @@ test('当前登录账号修改密码：校验旧密码、新密码强度且禁�
   let audited = false;
 
   const usersMap = new Map<string, CurrentAuthUser>([
-    [adminId, { id: adminId, email: 'admin@example.test', displayName: 'Admin', role: 'ADMIN', active: true }],
+    [adminId, { id: adminId, email: 'admin@example.test', displayName: 'Admin', role: 'ADMIN', active: true, sessionVersion: 0 }],
   ]);
   const app = await buildTestApp(usersMap);
   await app.register(createAuthRoutes({
     async findByEmail() { return undefined; },
     async findById(id) {
       if (id !== adminId) return undefined;
-      return { id: adminId, email: 'admin@example.test', passwordHash: storedHash, displayName: 'Admin', role: 'ADMIN', active: true };
+      return { id: adminId, email: 'admin@example.test', passwordHash: storedHash, displayName: 'Admin', role: 'ADMIN', active: true, sessionVersion: 0 };
     },
     async touchLastLogin() {},
-    async updatePasswordHash(_id, nextHash) { storedHash = nextHash; },
-    async recordPasswordChange() { audited = true; },
+    async changePassword(_request, _user, nextHash) { storedHash = nextHash; audited = true; },
   }), { prefix: '/api/v1/admin/auth' });
 
   await app.ready();
-  const token = app.jwt.sign({ sub: adminId, email: 'admin@example.test', role: 'ADMIN', name: 'Admin' });
+  const token = app.jwt.sign({ sessionVersion: 0, sub: adminId, email: 'admin@example.test', role: 'ADMIN', name: 'Admin' });
   const headers = { authorization: `Bearer ${token}` };
 
   // 旧密码错误 -> 401
@@ -155,28 +154,32 @@ test('当前登录账号修改密码：校验旧密码、新密码强度且禁�
 
 test('管理员账号管控：保护最后一名启用管理员不被降权或停用', async () => {
   const usersMap = new Map<string, CurrentAuthUser>([
-    [adminId, { id: adminId, email: 'admin@example.test', displayName: 'Admin', role: 'ADMIN', active: true }],
+    [adminId, { id: adminId, email: 'admin@example.test', displayName: 'Admin', role: 'ADMIN', active: true, sessionVersion: 0 }],
   ]);
   const app = await buildTestApp(usersMap);
   let activeAdmins = 1;
 
   await app.register(createAdminUsersRoutes({
     async list() { return []; },
-    async findById(id) {
-      if (id === adminId) return { id: adminId, email: 'admin@example.test', displayName: 'Admin', role: 'ADMIN', active: true };
-      if (id === editorId) return { id: editorId, email: 'editor@example.test', displayName: 'Editor', role: 'EDITOR', active: true };
-      return undefined;
+    async write(_request, operation) {
+      return operation({
+        activeAdmins,
+        async findById(id) {
+          if (id === adminId) return { id: adminId, email: 'admin@example.test', displayName: 'Admin', role: 'ADMIN', active: true };
+          if (id === editorId) return { id: editorId, email: 'editor@example.test', displayName: 'Editor', role: 'EDITOR', active: true };
+          return undefined;
+        },
+        async create() { throw new Error('unused'); },
+        async update(id, patch) {
+          return { id, email: 'user@example.test', displayName: patch.displayName ?? 'Updated', role: patch.role ?? 'EDITOR', active: patch.active ?? true };
+        },
+        async recordAudit() {},
+      });
     },
-    async countActiveAdmins() { return activeAdmins; },
-    async create() { throw new Error('unused'); },
-    async update(id, patch) {
-      return { id, email: 'user@example.test', displayName: patch.displayName ?? 'Updated', role: patch.role ?? 'EDITOR', active: patch.active ?? true };
-    },
-    async recordAudit() {},
   }), { prefix: '/api/v1/admin/users' });
 
   await app.ready();
-  const token = app.jwt.sign({ sub: adminId, email: 'admin@example.test', role: 'ADMIN', name: 'Admin' });
+  const token = app.jwt.sign({ sessionVersion: 0, sub: adminId, email: 'admin@example.test', role: 'ADMIN', name: 'Admin' });
   const headers = { authorization: `Bearer ${token}` };
 
   // 仅剩 1 名活跃管理员时，停用或降权自身应返回 409

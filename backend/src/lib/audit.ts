@@ -10,8 +10,9 @@ export async function audit(
   entityId?: string,
   before?: unknown,
   after?: unknown,
+  executor: Pick<typeof db, 'insert'> = db,
 ) {
-  await db.insert(auditLogs).values({
+  await executor.insert(auditLogs).values({
     actorId: request.user?.sub,
     action,
     entityType,

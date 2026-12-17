@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { AdminApiError, login } from './api';
 import type { AdminUser } from './types';
 
-export function AdminLogin({ onSuccess }: { onSuccess: (token: string, user: AdminUser) => void }) {
+export function AdminLogin({ onSuccess, notice }: { notice?: string; onSuccess: (token: string, user: AdminUser) => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -25,12 +25,13 @@ export function AdminLogin({ onSuccess }: { onSuccess: (token: string, user: Adm
   return <main className="cms-login-page">
     <section className="cms-login-card">
       <p className="cms-kicker">GUANZHI ORIENTAL · CMS</p>
-      <h1>Homepage Editor</h1>
-      <p>仅用于维护观止东方官网首页的双语内容。</p>
+      <h1>观止东方管理后台</h1>
+      <p>管理双语内容、媒体与合作线索。</p>
+      {notice && !error && <div className="cms-alert is-success" role="status">{notice}</div>}
       {error && <div className="cms-alert is-error" role="alert">{error}</div>}
       <form onSubmit={submit}>
         <label className="cms-field">
-          <span>管理员邮箱</span>
+          <span>登录邮箱</span>
           <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" required maxLength={254} />
         </label>
         <label className="cms-field">

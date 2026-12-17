@@ -74,7 +74,7 @@ npm run db:migrate
 | `JWT_SECRET` | 是 | 无 | 至少 32 字符；生产随机生成 |
 | `JWT_EXPIRES_IN` | 否 | `8h` | 后台 token 有效期 |
 | `ADMIN_EMAIL` | 首次启动 | 无 | 初始化管理员邮箱 |
-| `ADMIN_PASSWORD` | 首次启动 | 无 | 至少 12 字符 |
+| `ADMIN_PASSWORD` | 首次启动 | 无 | 新建账号时至少 12 位，UTF-8 编码最多 72 字节 |
 | `CORS_ORIGINS` | 是 | 前端域名列表 | 英文逗号分隔，禁止写 `*` |
 | `PUBLIC_BASE_URL` | 是 | `https://api.example.com` | 媒体绝对地址和 OpenAPI server |
 | `UPLOAD_DIR` | 是 | `/app/data/uploads` | 上传目录 |
