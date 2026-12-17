@@ -35,11 +35,36 @@ export async function buildApp() {
   const hops = config.TRUST_PROXY_HOPS;
   // Fastify v5 的 trustProxy 不再接受数字跳数：hops>0 时用函数按跳数信任
   const app = Fastify({
-    logger: config.LOG_LEVEL === 'silent' ? false : { level: config.LOG_LEVEL },
+    logger: config.LOG_LEVEL === 'silent' ? false : {
+      level: config.LOG_LEVEL,
+      // Query parameters can contain inquiry searches and upload descriptions.
+      serializers: { req: (req) => ({ method: req.method, url: req.url?.split('?')[0] }) },
+    },
     trustProxy: hops > 0 ? (address: string, hop: number) => hop < hops : false,
     bodyLimit: 1024 * 1024,
   });
   configureDatabasePoolLogger(app.log);
+
+  // Fastify copies the parent handler when each plugin is registered.
+  // Install the safe fallback first so nested API errors cannot reach the default serializer.
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof HttpError) {
+      return reply.code(error.statusCode).send({ ok: false, error: { code: 'REQUEST_ERROR', message: error.message, details: error.details } });
+    }
+    const metadata = databaseErrorMetadata(error);
+    if (metadata.code === '23505') {
+      return reply.code(409).send({ ok: false, error: { code: 'CONFLICT', message: '数据已存在' } });
+    }
+    const status = (error as { statusCode?: number })?.statusCode;
+    if (typeof status === 'number' && Number.isInteger(status) && status >= 400 && status < 500) {
+      const messages: Record<number, string> = {
+        400: '请求参数格式错误', 413: '请求内容过大', 415: '不支持的内容类型', 429: '请求过于频繁，请稍后再试',
+      };
+      return reply.code(status).send({ ok: false, error: { code: 'REQUEST_ERROR', message: messages[status] ?? '请求失败' } });
+    }
+    request.log.error({ ...metadata, route: request.routeOptions.url }, 'request failed');
+    return reply.code(500).send({ ok: false, error: { code: 'INTERNAL_ERROR', message: '服务器内部错误' } });
+  });
 
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cors, {
@@ -65,6 +90,9 @@ export async function buildApp() {
 
   await app.register(async (api) => {
     installDatabaseUnavailableErrorHandler(api);
+    api.addHook('onRequest', async (request, reply) => {
+      if (request.routeOptions.url?.startsWith('/api/v1/admin/')) reply.header('Cache-Control', 'no-store');
+    });
 
     await api.register(publicMediaRoutes);
     await api.register(publicRoutes, { prefix: '/api/v1' });
@@ -79,14 +107,6 @@ export async function buildApp() {
   });
 
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ ok: false, error: { code: 'NOT_FOUND', message: '接口不存在' } }));
-  app.setErrorHandler((error, request, reply) => {
-    request.log.error({ err: error }, 'request failed');
-    if (error instanceof HttpError) return reply.code(error.statusCode).send({ ok: false, error: { code: 'REQUEST_ERROR', message: error.message, details: error.details } });
-    const candidate = error as { statusCode?: number; code?: string; message?: string };
-    const statusCode = typeof candidate.statusCode === 'number' && candidate.statusCode < 500 ? candidate.statusCode : 500;
-    if (candidate.code === '23505') return reply.code(409).send({ ok: false, error: { code: 'CONFLICT', message: '数据已存在' } });
-    return reply.code(statusCode).send({ ok: false, error: { code: statusCode === 500 ? 'INTERNAL_ERROR' : 'REQUEST_ERROR', message: statusCode === 500 ? '服务器内部错误' : (candidate.message ?? '请求失败') } });
-  });
 
   return app;
 }
