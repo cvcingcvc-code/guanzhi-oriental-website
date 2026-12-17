@@ -426,3 +426,28 @@ test('initial API failures keep the complete Chinese homepage and official Setti
     globalThis.fetch = originalFetch;
   }
 });
+
+test('an enabled block with every card hidden still exposes its introduction without failing the page', () => {
+  const document = homeContentDocumentSchema.parse(makeHome('zh-CN'));
+  for (const block of document.blocks) {
+    if ('items' in block) for (const item of block.items) item.enabled = false;
+  }
+  const page = buildPublicContentPage(pageRow('zh-CN', document), document, [], String);
+  const content = parseHomeContent(page, 'zh-CN');
+  assert.equal(content.capabilities?.intro, '研究不是终点。');
+  assert.deepEqual(content.capabilities?.items, []);
+  assert.deepEqual(content.motifs?.items, []);
+  assert.deepEqual(content.partners?.items, []);
+});
+
+test('a stale headline emphasis after deleting a line does not invalidate existing public content', () => {
+  const document = homeContentDocumentSchema.parse(makeHome('zh-CN'));
+  const hero = document.blocks.find((block) => block.type === 'hero')!;
+  hero.headingLines = ['新标题'];
+  assert.equal(hero.emphasisLine, 1);
+  const page = buildPublicContentPage(pageRow('zh-CN', document), document, [], String);
+  const content = parseHomeContent(page, 'zh-CN');
+  assert.deepEqual(content.hero?.headingLines, ['新标题']);
+  assert.equal(content.hero?.emphasisLine, undefined);
+  assert.equal(hero.emphasisLine, 1);
+});

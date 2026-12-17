@@ -37,6 +37,10 @@ export const publicMediaReferenceSchema: z.ZodType<PublicMediaReference> = z.obj
 }).strict();
 
 const publicHeroBlockSchema = heroBlockSchema.omit({ media: true }).extend({ media: publicMediaReferenceSchema }).strict();
+// The stored block must contain at least one card. Its public subset can be empty.
+const publicCapabilitiesBlockSchema = capabilitiesBlockSchema.extend({
+  items: z.array(capabilitiesBlockSchema.shape.items.element).max(24),
+}).strict();
 const publicMotifsBlockSchema = motifsBlockSchema.extend({
   items: z.array(motifsBlockSchema.shape.items.element.omit({ media: true }).extend({ media: publicMediaReferenceSchema }).strict()),
 }).strict();
@@ -55,7 +59,7 @@ const publicContactBlockSchema = contactBlockSchema.omit({
 export const publicContentBlockSchema = z.discriminatedUnion('type', [
   publicHeroBlockSchema,
   aboutBlockSchema,
-  capabilitiesBlockSchema,
+  publicCapabilitiesBlockSchema,
   publicMotifsBlockSchema,
   publicJiangnanBlockSchema,
   publicPartnersBlockSchema,
@@ -152,6 +156,11 @@ export function buildPublicContentPage(
     .map((block) => {
       if (block.type === 'capabilities' || block.type === 'motifs' || block.type === 'partners') {
         return { ...block, items: block.items.filter((item) => item.enabled).sort((left, right) => left.order - right.order) };
+      }
+      if (block.type === 'hero' && block.emphasisLine !== undefined && block.emphasisLine >= block.headingLines.length) {
+        // Old revisions can still point at a deleted line. Keep all copy and omit only the stale index.
+        const { emphasisLine: _emphasisLine, ...content } = block;
+        return content;
       }
       if (block.type === 'contact') {
         const { location: _location, locationEn: _locationEn, email: _email, organizationDisplayName: _organization, copyrightYear: _year, ...content } = block;
