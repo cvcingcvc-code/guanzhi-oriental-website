@@ -297,6 +297,7 @@ export function parseHomeContent(value: unknown, requestedLocale?: ContentLocale
   const expected = ['hero', 'about', 'capabilities', 'motifs', 'jiangnan', 'partners', 'contact'];
   const indexes = blocks.map((block) => expected.indexOf(block.type));
   if (indexes.some((index, position) => index < 0 || (position > 0 && index <= indexes[position - 1]!))) throw new Error('Homepage block order or uniqueness is invalid');
+  if (blocks[0]?.type !== 'hero') throw new Error('Homepage hero is missing');
   const byType = Object.fromEntries(blocks.map((block) => [block.type, block])) as Partial<Record<HomeBlock['type'], HomeBlock>>;
   return {
     version: 1,
@@ -315,7 +316,7 @@ export function parseHomeContent(value: unknown, requestedLocale?: ContentLocale
 }
 
 export function isPublicSiteSettings(value: unknown): value is PublicSiteSettings {
-  if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.locales)) return false;
+  if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.locales) || !value.locales.length) return false;
   if (!value.locales.every((locale) => locale === 'zh-CN' || locale === 'en')) return false;
   if (!isRecord(value.brand) || !isRecord(value.company) || !isRecord(value.flagship) || !isRecord(value.contact)) return false;
   return (value.brand.name === undefined || isLocalizedText(value.brand.name))
@@ -326,7 +327,9 @@ export function isPublicSiteSettings(value: unknown): value is PublicSiteSetting
 }
 
 async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
-  const response = await fetch(url, { signal, headers: { accept: 'application/json' } });
+  const requestSignal = typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : signal;
+  const response = await fetch(url, { signal: requestSignal, headers: { accept: 'application/json' } });
   if (!response.ok) throw new Error(`Content API returned ${response.status}`);
   return response.json();
 }

@@ -1,5 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="4" fill="#F9F7F2"/>
-  <text x="32" y="46" text-anchor="middle" font-family="serif" font-size="40" font-weight="700" fill="#1C2422" letter-spacing="0">观</text>
-  <rect x="0" y="0" width="64" height="3" rx="1.5" fill="#B54A3F"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+  <rect x="1" y="1" width="38" height="38" rx="3" fill="#a53e2b"/>
+  <g stroke="#f7f5ef" stroke-width="1.7" fill="none" stroke-linecap="square">
+    <path d="M6 6h28v28H6z M8 27h24 M14 18v9 M20 11v16m1-10h6"/>
+    <path d="M11 27a11.5 11.5 0 1 1 18 0"/>
+  </g>
 </svg>

@@ -9,15 +9,19 @@ export type CtaResolution =
   | { kind: 'external'; url: string }
   | { kind: 'unavailable' };
 
-export function resolveCta(cta: ContentCta, home: HomeContent, currentPath: string): CtaResolution {
+export function resolveCta(
+  cta: ContentCta,
+  home: HomeContent,
+  currentPath: string,
+  hasAnchor = (id: string) => Boolean(document.getElementById(id)),
+): CtaResolution {
   if (cta.action === 'inquiry') return { kind: 'inquiry' };
   if (cta.action === 'link') {
     return /^https:\/\//i.test(cta.target) || /^mailto:/i.test(cta.target)
       ? { kind: 'external', url: cta.target }
       : { kind: 'unavailable' };
   }
-  const local = document.getElementById(cta.target);
-  if (local) return { kind: 'anchor', id: cta.target };
+  if (hasAnchor(cta.target)) return { kind: 'anchor', id: cta.target };
   const path = routeForTarget(cta.target);
   if (!path || !isRouteAvailable(home, path)) return { kind: 'unavailable' };
   if (path === currentPath) return { kind: 'anchor', id: 'main-content' };

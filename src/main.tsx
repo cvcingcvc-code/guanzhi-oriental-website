@@ -7,7 +7,7 @@ const isHomepageAdmin = window.location.pathname === '/admin/homepage' || window
 async function render() {
   const Root = isHomepageAdmin
     ? (await import('./admin/AdminApp')).default
-    : await Promise.all([import('./App'), import('./index.css')]).then(([module]) => module.default);
+    : (await import('./App')).default;
 
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>

@@ -101,6 +101,10 @@ describe('parseHomeContent 校验', () => {
     ).toThrow('order or uniqueness');
   });
 
+  it('拒绝没有首屏的页面，保留原有内容', () => {
+    expect(() => parseHomeContent({ ...FALLBACK_HOME_ZH, blocks: FALLBACK_HOME_ZH.blocks.slice(1) })).toThrow('hero is missing');
+  });
+
   it('拒绝非对象与错误版本', () => {
     expect(() => parseHomeContent(null)).toThrow();
     expect(() => parseHomeContent({ version: 2, locale: 'zh-CN', title: 'x', seo: {}, blocks: [] })).toThrow();
@@ -115,6 +119,7 @@ describe('isPublicSiteSettings', () => {
   it('拒绝错误版本与非法 locales', () => {
     expect(isPublicSiteSettings({ ...FALLBACK_SETTINGS, version: 2 })).toBe(false);
     expect(isPublicSiteSettings({ ...FALLBACK_SETTINGS, locales: ['fr'] })).toBe(false);
+    expect(isPublicSiteSettings({ ...FALLBACK_SETTINGS, locales: [] })).toBe(false);
     expect(isPublicSiteSettings(null)).toBe(false);
   });
 });
