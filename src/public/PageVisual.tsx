@@ -52,7 +52,7 @@ export function PageImage({ path, media, locale, alt = '', framed = false }: {
   const video = useRef<HTMLVideoElement>(null);
   const asset = media?.assetId && failed !== media.url ? media : undefined;
   const isVideo = asset && (asset.mimeType?.startsWith('video/') || /\.mp4($|[?#])/i.test(asset.url));
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   useEffect(() => {
     if (!isVideo) return;

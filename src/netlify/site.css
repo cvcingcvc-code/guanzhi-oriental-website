@@ -1,0 +1,21 @@
+.contact-page .eyebrow { text-wrap: balance; word-break: keep-all; }
+.email-hint { margin-top: 24px; line-height: 1.7; font-size: .9rem; max-width: 34em; text-wrap: balance; }
+.email-address { display: flex; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.email-address .contact-email { margin-top: 0; user-select: all; }
+.email-address button { display: grid; place-items: center; width: 44px; height: 44px; }
+.email-address button:hover { background: #ffffff21; }
+.email-address [role="status"] { flex-basis: 100%; min-height: 1.7em; font-size: .875rem; color: #f1e7d5; }
+@media (max-width: 370px) {
+  .email-address .contact-email { font-size: .97rem; }
+}
+
+/* Keep all page links available when visitors disable scripting. */
+@media (scripting: none) {
+  .menu-toggle, .garden-window figcaption button, .email-address button { display: none; }
+}
+@media (scripting: none) and (max-width: 1024px) {
+  .site-header { position: relative; flex-wrap: wrap; height: auto; padding-block: 12px; }
+  .top-nav { display: flex; flex-wrap: wrap; gap: 0 18px; position: static; width: 100%; order: 3; padding: 0; }
+  .top-nav a, .top-nav a:lang(en) { font-size: .93rem; padding: 8px 0; border: 0; }
+  .top-nav a::before { display: none; }
+}

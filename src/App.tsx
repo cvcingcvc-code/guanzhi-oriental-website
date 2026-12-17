@@ -25,12 +25,16 @@ import {
   type HomeContent,
 } from './content/public-content';
 import { UI_TEXT } from './i18n/ui';
+import { ContactEmail } from './netlify/ContactEmail';
 import { InquiryDialog } from './public/InquiryDialog';
 import { resolveCta } from './public/cta';
 import { blockMap, isRouteAvailable, publicPages } from './public/page-model';
 import { Arrow, chapterVariant, GardenWindow, pageImages, PageImage } from './public/PageVisual';
 import { Seal } from './public/Seal';
+import { localPath, languagePath } from './public/paths';
 import './index.css';
+
+const staticSite = import.meta.env.MODE === 'netlify';
 
 const uiCopy = {
   'zh-CN': {
@@ -41,6 +45,9 @@ const uiCopy = {
     capabilities: '研发能力',
     studio: '产品实验室',
     partners: '合作对象',
+    emailAction: '邮件咨询',
+    emailSubject: '观止东方合作咨询',
+    emailHint: '请在邮件应用中确认发送，或复制邮箱地址。',
   },
   en: {
     brandLine: 'Experiences that let people enter, understand and remember Chinese culture.',
@@ -50,6 +57,9 @@ const uiCopy = {
     capabilities: 'Capabilities',
     studio: 'Product Studio',
     partners: 'Partners',
+    emailAction: 'Email us',
+    emailSubject: 'Partnership inquiry for Guanzhi Oriental',
+    emailHint: 'Review and send the message in your email app. You can also copy our address.',
   },
 } as const;
 
@@ -64,23 +74,6 @@ function renderHeading(locale: ContentLocale, lines: string[], emphasisLine?: nu
   ));
 }
 
-function CtaButton({
-  cta,
-  run,
-  className = 'primary-action',
-}: {
-  cta?: ContentCta;
-  run: (cta: ContentCta, trigger: HTMLElement) => void;
-  className?: string;
-}) {
-  if (!cta) return null;
-  return (
-    <button type="button" className={`${className} cta-btn`} onClick={(event) => run(cta, event.currentTarget)}>
-      {cta.label}<Arrow />
-    </button>
-  );
-}
-
 function PageTransition({ children, pageKey }: { children: React.ReactNode; pageKey: string }) {
   return <div className="page-transition" key={pageKey}>{children}</div>;
 }
@@ -92,7 +85,7 @@ function NotFound({ locale }: { locale: ContentLocale }) {
     <section className="route-page empty-page">
       <p className="eyebrow">404</p>
       <h1>{text.notFound}</h1>
-      <NavLink className="primary-action" to="/">
+      <NavLink reloadDocument={staticSite} className="primary-action" to="/">
         {text.backHome}
         <span>→</span>
       </NavLink>
@@ -135,7 +128,7 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
 
   // ── 初始数据加载 ────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (initialHome) return () => localeController.current?.abort();
+    if (staticSite || initialHome) return () => localeController.current?.abort();
     const controller = new AbortController();
     const content = new AbortController();
     localeController.current = content;
@@ -150,6 +143,7 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
 
   const pageLabel = pages.find((page) => page.path === path)?.label;
   useEffect(() => {
+    if (staticSite) return;
     document.documentElement.lang = locale;
     const title = path === '/' ? (home.seo.title ?? home.title)
       : `${pageLabel ?? '404'} · ${locale === 'en' ? brandEn : brandZh}`;
@@ -164,6 +158,7 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
 
   // ── 路由切换时关菜单 + 回顶 ────────────────────────────────────────────────
   useEffect(() => {
+    if (staticSite) return;
     if (latestPath.current !== path) main.current?.focus({ preventScroll: true });
     latestPath.current = path;
     setMenuOpen(false);
@@ -219,7 +214,7 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
 
   // ── 语言切换 ────────────────────────────────────────────────────────────────
   const changeLocale = useCallback(async (target: ContentLocale) => {
-    if (target === locale || switchingTo) return;
+    if (staticSite || target === locale || switchingTo) return;
     localeController.current?.abort();
     const controller = new AbortController();
     localeController.current = controller;
@@ -238,7 +233,7 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
   }, [locale, switchingTo, home, navigate]);
 
   useEffect(() => {
-    if (settings.locales.length !== 1 || switchingTo || singleLocaleSelected.current) return;
+    if (staticSite || settings.locales.length !== 1 || switchingTo || singleLocaleSelected.current) return;
     singleLocaleSelected.current = true;
     void changeLocale(settings.locales[0]!);
   }, [settings.locales, switchingTo, changeLocale]);
@@ -288,8 +283,28 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
   const homeSummaries = pages.filter((page) => page.path !== '/');
   const showDescription = hero?.description.trim() !== hero?.headingLines.join(' ').trim();
   const hasAnchor = (id: string) => id === 'main-content' || (id === 'explore' && path === '/' && homeSummaries.length > 0);
-  const availableCta = (cta?: ContentCta) =>
-    cta && resolveCta(cta, home, path, hasAnchor).kind !== 'unavailable' ? cta : undefined;
+  function renderCta(cta?: ContentCta, variant = 'primary-action') {
+    if (!cta) return null;
+    const resolution = resolveCta(cta, home, path, hasAnchor);
+    if (resolution.kind === 'unavailable') return null;
+    const className = `${variant} cta-btn`;
+    if (staticSite) {
+      const inquiry = resolution.kind === 'inquiry';
+      const href = inquiry ? `mailto:${email}?subject=${encodeURIComponent(text.emailSubject)}`
+        : resolution.kind === 'route' ? languagePath(resolution.path, locale)
+        : resolution.kind === 'external' ? resolution.url : `#${resolution.id}`;
+      return (
+        <a className={className} href={href} title={inquiry ? text.emailHint : undefined}>
+          {inquiry ? text.emailAction : cta.label}<Arrow />
+        </a>
+      );
+    }
+    return (
+      <button type="button" className={className} onClick={(event) => runCta(cta, event.currentTarget)}>
+        {cta.label}<Arrow />
+      </button>
+    );
+  }
 
   return (
     <div className="site-shell">
@@ -300,7 +315,7 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
 
       {/* 全站导航 */}
       <header className={`site-header route-header${scrolled ? ' is-scrolled' : ''}`}>
-        <NavLink className="brand-lockup" to="/" onClick={() => setMenuOpen(false)} aria-label={ui.homeLabel}>
+        <NavLink reloadDocument={staticSite} className="brand-lockup" to="/" onClick={() => setMenuOpen(false)} aria-label={ui.homeLabel}>
           <Seal />
           <span className="brand-name">
             <span className="brand-mark" lang="zh-CN">{brandZh}</span>
@@ -311,8 +326,9 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
         <nav id="site-navigation" ref={navigation} className={`top-nav${menuOpen ? ' is-open' : ''}`} aria-label={ui.navigationLabel}>
           {pages.map((page, index) => (
             <NavLink
+              reloadDocument={staticSite}
               key={page.path}
-              to={page.path}
+              to={staticSite ? localPath(page.path) : page.path}
               onClick={() => setMenuOpen(false)}
               data-index={String(index + 1).padStart(2, '0')}
               end={page.path === '/'}
@@ -329,15 +345,22 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
               {settings.locales.map((target, index) => (
                 <Fragment key={target}>
                   {index > 0 && <span aria-hidden="true">/</span>}
-                  <button
-                    type="button"
-                    aria-pressed={locale === target}
-                    disabled={Boolean(switchingTo)}
-                    lang={target}
-                    onClick={() => void changeLocale(target)}
-                  >
-                    {target === 'zh-CN' ? '中文' : 'EN'}
-                  </button>
+                  {staticSite ? (
+                    <a lang={target} hrefLang={target} aria-current={locale === target ? 'page' : undefined}
+                      href={languagePath(pageLabel ? path : '/', target)}>
+                      {target === 'zh-CN' ? '中文' : 'EN'}
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-pressed={locale === target}
+                      disabled={Boolean(switchingTo)}
+                      lang={target}
+                      onClick={() => void changeLocale(target)}
+                    >
+                      {target === 'zh-CN' ? '中文' : 'EN'}
+                    </button>
+                  )}
                 </Fragment>
               ))}
             </div>
@@ -380,8 +403,8 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
                       <h1>{renderHeading(locale, hero?.headingLines ?? [locale === 'en' ? brandEn : brandZh], hero?.emphasisLine)}</h1>
                       {showDescription && <p className="lead">{hero?.description ?? text.brandLine}</p>}
                       <div className="action-row">
-                        <CtaButton cta={availableCta(hero?.primaryCta)} run={runCta} />
-                        <CtaButton cta={availableCta(hero?.secondaryCta)} run={runCta} className="text-action" />
+                        {renderCta(hero?.primaryCta)}
+                        {renderCta(hero?.secondaryCta, 'text-action')}
                       </div>
                     </div>
                     <GardenWindow media={hero?.media} locale={locale} />
@@ -395,7 +418,7 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
                       </header>
                       <nav className="home-overview" aria-label={text.overview}>
                         {homeSummaries.map(({ path, label }, index) => (
-                          <NavLink key={path} to={path} className="overview-item">
+                          <NavLink reloadDocument={staticSite} key={path} to={staticSite ? localPath(path) : path} className="overview-item">
                             <div className="overview-photo">
                               <img src={chapterVariant(path, 640)} alt="" loading="lazy" decoding="async" />
                               <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
@@ -514,7 +537,7 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
                       <p className="eyebrow">INTO JIANGNAN</p>
                       <h1>{renderHeading(locale, jiangnan.headingLines)}</h1>
                       <p className="lead">{jiangnan.description}</p>
-                      <CtaButton cta={availableCta(jiangnan.cta)} run={runCta} />
+                      {renderCta(jiangnan.cta)}
                     </article>
                   </section>
                 </PageTransition>
@@ -551,7 +574,7 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
                           </article>
                         ))}
                       </div>
-                      {contact && <CtaButton cta={availableCta(contact.cta)} run={runCta} />}
+                      {renderCta(contact?.cta)}
                     </article>
                   </section>
                 </PageTransition>
@@ -574,8 +597,15 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
                       <p className="eyebrow">{contact.kicker}</p>
                       <h1>{renderHeading(locale, contact.headingLines)}</h1>
                       {contact.description && <p className="lead">{contact.description}</p>}
-                      <CtaButton cta={availableCta(contact.cta)} run={runCta} />
-                      <a className="contact-email" href={`mailto:${email}`}>{email}</a>
+                      {renderCta(contact.cta)}
+                      {staticSite ? (
+                        <>
+                          <p className="email-hint">{text.emailHint}</p>
+                          <ContactEmail email={email} locale={locale} />
+                        </>
+                      ) : (
+                        <a className="contact-email" href={`mailto:${email}`}>{email}</a>
+                      )}
                     </article>
                   </section>
                 </PageTransition>
@@ -591,19 +621,21 @@ export default function App({ initialHome }: { initialHome?: HomeContent } = {})
 
       {/* 页脚 */}
       <footer className="route-footer">
-        <NavLink to="/" className="footer-brand"><Seal />{locale === 'en' ? brandEn : brandZh}</NavLink>
+        <NavLink reloadDocument={staticSite} to="/" className="footer-brand"><Seal />{locale === 'en' ? brandEn : brandZh}</NavLink>
         <a href={`mailto:${email}`}>{email}</a>
         <span>{legalName}</span>
       </footer>
 
       {/* 询盘弹窗 */}
-      <InquiryDialog
-        locale={locale}
-        email={email}
-        open={dialogOpen}
-        onClose={closeInquiry}
-        returnFocus={dialogTrigger}
-      />
+      {!staticSite && (
+        <InquiryDialog
+          locale={locale}
+          email={email}
+          open={dialogOpen}
+          onClose={closeInquiry}
+          returnFocus={dialogTrigger}
+        />
+      )}
     </div>
   );
 }

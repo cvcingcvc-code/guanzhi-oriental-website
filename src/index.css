@@ -113,9 +113,9 @@ h1, h2, h3, p, a, button, blockquote { overflow-wrap: anywhere; }
 .top-nav a.is-active, .top-nav a:hover { color: var(--vermilion); }
 .language-switch { font-size: .8rem; }
 .language-switch span { opacity: .35; }
-.language-switch button { color: var(--faded); min-width: 44px; min-height: 44px; }
-.language-switch button[aria-pressed=true] { color: var(--vermilion); font-weight: 600; }
-.language-switch button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.language-switch :is(button, a) { display: grid; place-items: center; color: var(--faded); min-width: 44px; min-height: 44px; }
+.language-switch :is(button[aria-pressed=true], a[aria-current=page]) { color: var(--vermilion); font-weight: 600; }
+.language-switch :is(button, a):hover { text-decoration: underline; text-underline-offset: 4px; }
 .menu-toggle { display: none; }
 .locale-status {
   position: fixed;
@@ -200,5 +200,5 @@ h1, h2, h3, p, a, button, blockquote { overflow-wrap: anywhere; }
   .brand-lockup { gap: 6px; }
   .brand-en { font-size: .46rem; }
   .brand-mark { font-size: 1rem; }
-  .language-switch button { min-width: 36px; }
+  .language-switch :is(button, a) { min-width: 36px; }
 }

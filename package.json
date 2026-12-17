@@ -9,6 +9,7 @@
     "start": "vite",
     "test": "vitest run",
     "build": "tsc -b && vite build && node scripts/prepare-sites.mjs",
+    "build:netlify": "tsc -b && node scripts/build-netlify.mjs && node scripts/check-netlify.mjs",
     "preview": "vite preview",
     "fonts": "node scripts/download-fonts.js"
   },

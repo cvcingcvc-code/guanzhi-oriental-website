@@ -20,7 +20,25 @@
 
 ## 快速开始
 
-### 方式一：服务器一键部署（推荐，只需 Docker）
+### Netlify 双语官网
+
+没有线上 API 时，可以直接发布中英文官网。中文从 `/` 进入，英文从 `/en/` 进入。每种语言各有 6 个独立页面，访客切换语言、刷新或分享内页时会保留当前栏目。咨询按钮通过 `mailto:` 打开写信窗口，访客需在邮件应用中确认发送。联系页也可以复制 `hello@guanzhidongfang.com`。请在对外推广前确认邮箱能收信。
+
+- **从 GitHub 发布** 在 [Netlify](https://app.netlify.com/) 中导入此仓库，选择包含 `netlify.toml` 的分支。首次发布可选 `codex/netlify-website`。保持仓库根目录为构建目录，Netlify 会按配置使用 Node 24，执行 `npm run build:netlify` 并发布 `dist/netlify`。
+- **手动发布** 在根目录用 Node 24 运行下方命令，随后将 `dist/netlify` 整个目录拖入 [Netlify Drop](https://app.netlify.com/drop)。若使用打包好的 ZIP，请先解压，再提交直接包含 `index.html` 和 `_headers` 的目录。
+
+```bash
+npm ci
+npm run build:netlify
+```
+
+构建会检查所有页面的导航、语言链接、图片和咨询地址。Netlify 的 Git 构建使用站点 `URL` 来生成完整的分享链接、规范链接和站点地图。也可以在构建时设置 `PUBLIC_BASE_URL` 为实际的 HTTPS 站点根地址。未指定域名的手动包保持可移植性，使用相对站点根目录的链接，并省略规范链接和站点地图。
+
+静态内容来自 [中文内容和联系方式](src/content/public-content.ts) 与 [英文公开内容快照](src/netlify/home.en.json)。内容变更后需重新构建发布。此版本不访问数据库、不提供后台和在线表单，也不保存咨询信息。构建无需任何密钥。请只发布 `dist/netlify`，保留 `_headers` 和 `404.html`，不要配置将所有路径重写到首页的规则。
+
+以下两种方式适用于需要 CMS 和询盘入库的全栈版本。
+
+### 方式一　使用 Docker 在服务器上部署
 
 详见 [`docs/DEPLOY.md`](docs/DEPLOY.md)，核心三步：
 
@@ -34,7 +52,7 @@ docker compose -f compose.prod.yaml up --build -d
 完成后 `https://你的域名` 即可访问（TLS 自动签发），`/api/v1/health` 返回 ok 表示后端就绪。
 前端在容器内构建，**服务器不需要 Node**。首次启动自动执行数据库 migration 与 seed（创建管理员和首页内容）。
 
-### 方式二：本地开发全栈联调
+### 方式二　本地开发全栈联调
 
 要求 Node.js 24、npm、Docker Engine 与 Docker Compose。
 
@@ -114,6 +132,7 @@ npm run dev                          # 前端 http://localhost:3000
 npm test                       # React 与客户端测试
 node --test tests/*.test.js    # 页面结构、接口契约和备份脚本
 npm run build
+npm run build:netlify           # 预渲染并验证双语静态站
 npm audit --omit=dev --audit-level=high
 
 cd backend
@@ -128,7 +147,7 @@ PR 与推送至 master 时会触发 CI，覆盖前后端构建、单元测试、
 
 升级已有环境时先验证备份，在启动新版本 API 前执行 `npm run db:migrate`。Compose 已在启动命令中包含迁移。历史登录令牌会失效，请重新登录。普通页面写入和发布需要携带版本号，详见 [API 说明](docs/backend/API.md) 和 [审查记录](docs/backend/REVIEW-2026-12.md)。
 
-## 内容与 CMS 使用说明
+## 全栈版内容与 CMS 使用说明
 
 ### 公共官网
 
