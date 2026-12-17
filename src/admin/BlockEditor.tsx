@@ -48,7 +48,14 @@ export function BlockEditor({ block, locale, assets, mediaError, onChange, onUpl
   if (block.type === 'hero') return <div className="cms-block-form">
     <BlockBaseFields block={block} onChange={onChange} locale={locale} />
     <TextField label="Eyebrow" value={block.eyebrow} onChange={(eyebrow) => set({ ...block, eyebrow })} required maxLength={160} />
-    <LineList label="主标题行" values={block.headingLines} onChange={(headingLines) => set({ ...block, headingLines })} max={5} />
+    <LineList label="主标题行" values={block.headingLines} max={5} onChange={(headingLines, removedIndex) => {
+      let emphasisLine = block.emphasisLine;
+      if (removedIndex !== undefined && emphasisLine !== undefined) {
+        if (removedIndex === emphasisLine) emphasisLine = undefined;
+        else if (removedIndex < emphasisLine) emphasisLine -= 1;
+      }
+      set({ ...block, headingLines, emphasisLine });
+    }} />
     <label className="cms-field"><span>强调标题行</span><select value={block.emphasisLine ?? ''} onChange={(event) => set({ ...block, ...(event.target.value === '' ? { emphasisLine: undefined } : { emphasisLine: Number(event.target.value) }) })}><option value="">不强调</option>{block.headingLines.map((_, index) => <option key={index} value={index}>第 {index + 1} 行</option>)}</select></label>
     <TextAreaField label="说明" value={block.description} onChange={(description) => set({ ...block, description })} required maxLength={500} />
     <CtaFields value={block.primaryCta} onChange={(primaryCta) => set({ ...block, primaryCta })} />

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   AdminMediaAsset,
   ContentCta,
@@ -51,7 +51,7 @@ export function LineList({
 }: {
   label: string;
   values: string[];
-  onChange: (values: string[]) => void;
+  onChange: (values: string[], removedIndex?: number) => void;
   min?: number;
   max: number;
   multiline?: boolean;
@@ -62,9 +62,9 @@ export function LineList({
       {values.map((value, index) => <div className="cms-repeat-row" key={index}>
         <span className="cms-row-number">{String(index + 1).padStart(2, '0')}</span>
         {multiline
-          ? <textarea rows={4} value={value} onChange={(event) => onChange(values.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} />
-          : <input value={value} onChange={(event) => onChange(values.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} />}
-        <button type="button" className="cms-icon-button" disabled={values.length <= min} onClick={() => onChange(values.filter((_, itemIndex) => itemIndex !== index))} aria-label={`删除第 ${index + 1} 项`}>×</button>
+          ? <textarea aria-label={`${label} 第 ${index + 1} 项`} rows={4} value={value} onChange={(event) => onChange(values.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} />
+          : <input aria-label={`${label} 第 ${index + 1} 项`} value={value} onChange={(event) => onChange(values.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} />}
+        <button type="button" className="cms-icon-button" disabled={values.length <= min} onClick={() => onChange(values.filter((_, itemIndex) => itemIndex !== index), index)} aria-label={`删除第 ${index + 1} 项`}>×</button>
       </div>)}
     </div>
     <button type="button" className="cms-subtle-button" disabled={values.length >= max} onClick={() => onChange([...values, ''])}>＋ 添加一项</button>
@@ -123,6 +123,13 @@ function MediaPicker({
   onChoose: (asset: AdminMediaAsset) => void;
   onUpload: (file: File, altZh: string, altEn: string) => Promise<AdminMediaAsset>;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+
   const [file, setFile] = useState<File | null>(null);
   const [altZh, setAltZh] = useState('');
   const [altEn, setAltEn] = useState('');
@@ -146,6 +153,8 @@ function MediaPicker({
     setUploadError('');
     try {
       const asset = await onUpload(file, altZh, altEn);
+      // A closed picker can add to the library, but must never overwrite the editor.
+      if (!dialog.current?.open) return;
       if (!mediaKindMatches(asset, kind)) throw new Error(`上传结果不是${kind === 'image' ? '图片' : '视频'}资产。`);
       onChoose(asset);
     } catch (error) {
@@ -155,8 +164,14 @@ function MediaPicker({
     }
   };
 
-  return <div className="cms-modal-backdrop" role="presentation" onMouseDown={onClose}>
-    <section className="cms-media-modal" role="dialog" aria-modal="true" aria-labelledby="media-picker-title" onMouseDown={(event) => event.stopPropagation()}>
+  return <dialog
+    ref={dialog}
+    className="cms-modal-backdrop"
+    aria-labelledby="media-picker-title"
+    onCancel={(event) => { event.preventDefault(); onClose(); }}
+    onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+  >
+    <section className="cms-media-modal">
       <header>
         <div><p>MEDIA LIBRARY</p><h2 id="media-picker-title">选择{kind === 'image' ? '图片' : '视频'}</h2></div>
         <button type="button" className="cms-modal-close" onClick={onClose} aria-label="关闭媒体选择器">×</button>
@@ -172,21 +187,21 @@ function MediaPicker({
         </button>})}
       </div> : <div className="cms-empty-state">
         <strong>媒体库暂无可用{kind === 'image' ? '图片' : '视频'}</strong>
-        <p>可在下方上传首个资产；既有站点相对 URL 仍会保留，直到选择媒体资产。</p>
+        <p>可在下方上传文件。选定新素材前，原有文件地址保持不变。</p>
       </div>}
-      <fieldset className="cms-upload-box">
+      <fieldset className="cms-upload-box" disabled={uploading}>
         <legend>上传新{kind === 'image' ? '图片' : '视频'}</legend>
-        <input type="file" accept={kind === 'image' ? 'image/jpeg,image/png,image/webp,image/avif' : 'video/mp4'} onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+        <input type="file" aria-label={kind === 'image' ? '选择图片文件' : '选择视频文件'} accept={kind === 'image' ? 'image/jpeg,image/png,image/webp,image/avif' : 'video/mp4'} onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
         <div className="cms-field-grid">
           <TextField label="中文替代文本" value={altZh} onChange={setAltZh} required maxLength={300} />
           <TextField label="英文替代文本" value={altEn} onChange={setAltEn} maxLength={300} />
         </div>
         {uploadError && <div className="cms-alert is-error" role="alert">{uploadError}</div>}
         <button className="cms-primary-button" type="button" disabled={uploading} onClick={upload}>{uploading ? '正在上传…' : '上传并选择'}</button>
-        <small>允许 JPEG、PNG、WebP、AVIF（图片最大 12 MiB）或 MP4（最大 50 MiB）；SVG 不允许上传。</small>
+        <small>{kind === 'image' ? '支持 JPEG、PNG、WebP 和 AVIF，最大 12 MiB。' : '支持 MP4 视频，最大 50 MiB。'}</small>
       </fieldset>
     </section>
-  </div>;
+  </dialog>;
 }
 
 export function MediaField({
@@ -218,6 +233,7 @@ export function MediaField({
         ...(asset.alt.en ? { en: asset.alt.en } : {}),
       },
       mimeType: asset.mimeType,
+      ...(kind === 'video' && value.poster ? { poster: value.poster } : {}),
       ...(asset.width ? { width: asset.width } : {}),
       ...(asset.height ? { height: asset.height } : {}),
     });

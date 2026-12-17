@@ -43,6 +43,8 @@ export function InquiriesPanel({ token, onUnauthorized }: { token: string; onUna
   const [pagination, setPagination] = useState({ page: 1, pageSize: 50, total: 0 });
   const [appliedSearch, setAppliedSearch] = useState('');
   const [changingStatus, setChangingStatus] = useState(false);
+  const detailPanel = useRef<HTMLDivElement>(null);
+  const activeRow = useRef<HTMLButtonElement | null>(null);
   const listRequest = useRef(0);
   const detailRequest = useRef(0);
   const [savingNote, setSavingNote] = useState(false);
@@ -85,6 +87,12 @@ export function InquiriesPanel({ token, onUnauthorized }: { token: string; onUna
     void fetchList();
     return () => { listRequest.current++; detailRequest.current++; };
   }, [token]);
+
+  useEffect(() => {
+    if (!selected?.id || !window.matchMedia('(max-width: 900px)').matches) return;
+    detailPanel.current?.focus({ preventScroll: true });
+    detailPanel.current?.scrollIntoView({ block: 'start' });
+  }, [selected?.id]);
 
   const openDetail = async (id: string) => {
     const requestId = ++detailRequest.current;
@@ -227,7 +235,10 @@ export function InquiriesPanel({ token, onUnauthorized }: { token: string; onUna
                     disabled={busy}
                     aria-pressed={selected?.id === row.id}
                     className={`cms-inquiry-row${selected?.id === row.id ? ' is-selected' : ''}`}
-                    onClick={() => void openDetail(row.id)}
+                    onClick={(event) => {
+                      activeRow.current = event.currentTarget;
+                      void openDetail(row.id);
+                    }}
                   >
                     <div className="cms-inquiry-row-top">
                       <strong>{row.name} · {row.organization}</strong>
@@ -239,13 +250,20 @@ export function InquiriesPanel({ token, onUnauthorized }: { token: string; onUna
               </div>
             </div>
 
-            <div className="cms-inquiry-detail">
+            <div className="cms-inquiry-detail" ref={detailPanel} tabIndex={-1} role="region" aria-label="线索详情">
               {detailLoading ? (
                 <div className="cms-empty-state">正在读取详情…</div>
               ) : !selected ? (
                 <div className="cms-empty-state">点击左侧线索查看完整留言与跟进记录</div>
               ) : (
                 <div className="cms-block-form">
+                  <button type="button" className="cms-text-button cms-back-to-inbox" disabled={busy}
+                    onClick={() => {
+                      activeRow.current?.focus({ preventScroll: true });
+                      activeRow.current?.scrollIntoView({ block: 'center' });
+                    }}>
+                    ← 返回线索列表
+                  </button>
                   <div className="cms-section-head">
                     <div>
                       <p>{INTENT_LABELS[selected.intent] ?? selected.intent}</p>
