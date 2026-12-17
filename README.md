@@ -59,7 +59,7 @@ npm run dev                          # 前端 http://localhost:3000
 | 样式与动效 | 原生 CSS Custom Properties + 零内联样式过渡动效（严格 CSP 兼容） |
 | 后端 | Node.js 24 + Fastify 5 + Zod 4 |
 | 数据库 | PostgreSQL 17 + Drizzle ORM |
-| 认证 | JWT（每请求从 DB 重载用户）+ bcrypt |
+| 认证 | JWT（每次请求核对账号与会话版本）+ bcrypt |
 | 部署 | Docker Compose + Caddy（自动 TLS） |
 | CI | GitHub Actions（前后端类型检查 + 单测 + 构建 + 生产依赖审计门禁 + 容器部署验收） |
 
@@ -75,10 +75,10 @@ npm run dev                          # 前端 http://localhost:3000
 │   ├── main.tsx               # React 入口
 │   ├── App.tsx                # 公共多路由网站与共享导航外壳
 │   ├── admin/                 # CMS 后台前端（/admin/homepage）
-│   ├── content/               # 前端内容层：API 客户端、fallback、DTO 解析（16 测试）
+│   ├── content/               # API 客户端、fallback、DTO 解析
 │   ├── public/                # 页面模型、CTA dispatcher、咨询 Dialog 与测试
 │   ├── i18n/                  # 多语言 UI 文案
-│   └── index.css              # 全局设计系统 + Tailwind
+│   └── index.css              # 全局字体、色彩、导航与响应式样式入口
 ├── backend/
 │   ├── src/
 │   │   ├── app.ts             # Fastify 组装（helmet/CORS/限流/JWT/静态媒体）
@@ -88,7 +88,8 @@ npm run dev                          # 前端 http://localhost:3000
 │   │   ├── content/           # 内容协议验证与 Public DTO
 │   │   ├── db/                # Drizzle schema、连接池
 │   │   └── scripts/           # migrate.ts / seed.ts
-│   ├── tests/                 # 45 个后端测试（安全/认证/媒体/内容/韧性）
+│   ├── tests/                 # 后端路由、认证、媒体与内容测试
+│   ├── integration/           # 隔离 PostgreSQL 集成测试
 │   ├── drizzle/               # 数据库 migration
 │   └── Dockerfile             # API 多阶段构建
 ├── Dockerfile.web             # 前端+Caddy 一体镜像（服务器无需 Node）
@@ -110,49 +111,75 @@ npm run dev                          # 前端 http://localhost:3000
 ## 测试与质量
 
 ```bash
-npm test                       # 前端 31 测试（vitest + testing-library）
-node --test tests/*.test.js    # 顶层壳层与协议契约测试
-cd backend && npm test         # 后端 48 测试（node:test）
-cd backend && npm run typecheck
+npm test                       # React 与客户端测试
+node --test tests/*.test.js    # 页面结构、接口契约和备份脚本
+npm run build
+npm audit --omit=dev --audit-level=high
+
+cd backend
+npm run typecheck
+npm test
+npm run test:postgres          # 需要 Docker，使用独立临时库
+npm run build
+npm audit --omit=dev --audit-level=high
 ```
 
-- CI 门禁：PR 触发类型检查 + 测试 + 构建；push 到 master 额外跑生产依赖审计（high 级以上漏洞直接红）与两套 Docker 部署冒烟
-- 安全基线：生产启动拒绝弱密钥；上传 SVG 禁令 + 魔数检测；CSP/HSTS 等安全响应头；Swagger 生产关闭；IP 加盐哈希存储
+PR 与推送至 master 时会触发 CI，覆盖前后端构建、单元测试、生产依赖审计和容器验收。独立 PostgreSQL 集成测试目前需单独运行，覆盖会话撤销、并发管理员操作、草稿隔离、审计回滚与媒体引用。
+
+升级已有环境时先验证备份，在启动新版本 API 前执行 `npm run db:migrate`。Compose 已在启动命令中包含迁移。历史登录令牌会失效，请重新登录。普通页面写入和发布需要携带版本号，详见 [API 说明](docs/backend/API.md) 和 [审查记录](docs/backend/REVIEW-2026-12.md)。
 
 ## 内容与 CMS 使用说明
 
 ### 公共官网
 
-六个路由的内容由 `GET /api/v1/content/pages/:slug?locale=zh-CN|en` 统一提供；品牌名、联系邮箱等由 `GET /api/v1/content/settings` 提供。CMS 禁用 block 后对应内容和导航入口一起消失；语言切换失败时保留当前可用内容，不清空页面。API 故障时前端回退到内置中文兜底内容。
+六个路由共用 `GET /api/v1/content/pages/home?locale=zh-CN|en` 的首页文档，品牌名、站点语言与联系邮箱来自 `GET /api/v1/content/settings`。关闭区块后前台会同步隐藏相应入口。语言切换失败时保留当前内容，首次加载失败时显示内置中文内容。
 
 ### 后台 CMS（/admin/homepage）
 
 1. 用管理员账号登录（账号由部署时的 `ADMIN_EMAIL`/`ADMIN_PASSWORD` 种子创建）
 2. 读取完整中英文首页，编辑七个 Typed Blocks（hero/about/capabilities/motifs/jiangnan/partners/contact）
-3. 从媒体库选择或上传图片/视频/PDF（JPEG/PNG/WebP/AVIF/MP4/PDF，SVG 禁止）
-4. 保存双语草稿（不影线上）；`ADMIN` 点发布后官网立即可见
-5. 草稿使用 revision 乐观锁：他人先保存后旧编辑器收到 409，须重新读取处理冲突
+3. 根据当前字段选择图片或 MP4 视频。上传图片支持 JPEG、PNG、WebP 和 AVIF。PDF 可通过媒体接口管理。
+4. 保存双语草稿不会改动线上内容。由 `ADMIN` 确认版本并发布后，官网即可读取新内容。
+5. 草稿以 revision 检测并发修改。如果其他人已先保存，旧编辑器会收到 409，请重新读取并处理冲突。
 
-合作线索在后台查看、改状态、加跟进备注、导出 CSV；部署时可选配置 Resend 邮件通知。
+后台支持筛选和分页查看合作线索、变更状态、添加跟进备注和导出 CSV。部署时可选配置 Resend 邮件通知。
 
 ### 首次上线后必做
 
-- [ ] 立即修改种子管理员密码（用 `/admin/homepage` 登录后经 API 修改，或直接更新数据库）
+- [ ] 用 `/admin/homepage` 登录后，在“账号与设置”中立即修改种子管理员密码。修改后需重新登录。
 - [ ] 验收清单见 [`docs/DEPLOY.md`](docs/DEPLOY.md)（首页/健康检查/CMS/询盘/HTTPS）
 
 ## 设计系统
 
-基于"编辑式美学"理念，安静、克制、有文献感。
+首页以园林月洞门为取景框。未绑定自定义媒体时，通过按钮、方向键或水平滑动切换三处场景。已绑定的视频优先展示，只有自定义封面时可独立展示封面。选择减少动态效果时视频默认暂停。首页的五个入口、主导航及按钮随可见区块同步变化。
 
-| Token | 值 | 用途 |
-|-------|-----|------|
-| `--paper` | `#F7F5F0` | 底色（宣纸米白） |
-| `--ink` | `#2A2A28` | 主文字色（墨色） |
-| `--cinnabar` | `#B54A3F` | 强调色（朱砂） |
-| `--celadon` | `#A4B5A4` | 辅助色（青瓷） |
-| `--border` | `#C5C0B6` | 线条色 |
+| 变量 | 色值 | 用途 |
+| --- | --- | --- |
+| `--paper` | `#f7f5ef` | 纸色背景 |
+| `--ink` | `#172f29` | 主文字和操作按钮 |
+| `--vermilion` | `#a53e2b` | 印章、强调行和当前导航 |
+| `--faded` | `#52615b` | 次要文字 |
+| `--line` | `#23382e35` | 分隔线 |
 
-字体栈：`Noto Serif SC`（中文衬线）+ `Source Serif 4`（英文衬线）+ 系统无衬线（UI），全部自托管（woff2，预载关键字体）。
+### 字体与图片维护
+
+中文标题使用 Noto Serif CJK SC 的本地子集，英文字体使用 Source Serif 4。子集未包含的字符由系统字体补齐。字体[授权文件](public/fonts/garden-sc-LICENSE.txt)和图片各档尺寸均已随仓库提交，日常构建无需生成素材。
+
+- 如更新内置中文文案，可用安装了 fontTools 和 Brotli 的 Python 运行 `python3 scripts/subset-serif.py /path/to/NotoSerifCJK-Regular.ttc`。
+- 如更换 `public/images/client-design` 的 3840 像素宽章节原片，先在 `backend` 中执行 `npm ci`，再回到根目录运行 `node scripts/prepare-chapter-images.mjs`。脚本仅生成本地 WebP 尺寸变体。CMS 上传的图片保持服务端返回的地址。
+- 样式入口为 `src/index.css`，页面布局与咨询面板分别在 `src/client-overrides.css` 和 `src/interaction-enhancements.css`。旧版 `scripts/extract-client-design.mjs` 会覆盖样式入口，更新照片时请使用上面的图片脚本。
+
+### 本地验收记录
+
+2026 年 12 月使用隔离的 Caddy、Fastify、PostgreSQL 17 和 Chromium 验证。测试数据和证书均为本地创建，外部邮件未启用。
+
+| 检查范围 | 结果 |
+| --- | --- |
+| 官网中英文六条路由 | 每种语言从 320 到 1920 像素检查 16 种宽度，共 192 组。检查横向溢出、标题、活动导航、首屏图文位置和图片加载。 |
+| 后台 | 登录、首页编辑器、七个区块、线索与设置共 11 个视图，每个检查 15 种宽度，含手机端详情焦点与返回。 |
+| 无障碍 | axe-core 4.14.1 在 21 种页面和交互状态下未报告所选 WCAG A/AA 规则违规。另用键盘验证跳至正文、菜单、咨询表单和媒体选择器。自动检查不能替代读屏软件实测。 |
+| 真实请求 | 通过 HTTPS 发送咨询，登录后筛选线索、检查详情、修改状态、添加备注、下载 CSV 并退出。上传 MP4 后在开启和关闭减少动态效果的情况下验证播放与暂停，最后还原内容。 |
+| 首页照片 | 1440 像素桌面（1 倍像素密度）与 390 像素手机（2 倍像素密度）加载全部六张图的响应体合计 234,676 字节。相应六张原片共 2,430,618 字节。此数据仅统计图片，实际用量随屏幕和媒体配置而变化。 |
 
 ## 更多文档
 
