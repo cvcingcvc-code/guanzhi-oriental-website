@@ -1,29 +1,26 @@
 #!/usr/bin/env bash
-# 观止东方 · 数据库每日备份脚本
-# crontab 示例（服务器上 crontab -e）：
-#   0 3 * * * /opt/guanzhi-oriental-website/deploy/backup-db.sh >> /var/log/guanzhi-backup.log 2>&1
+# 观止东方 · PostgreSQL 数据库备份
 set -euo pipefail
+umask 077
 
-COMPOSE_FILE="compose.prod.yaml"
 BACKUP_DIR="${BACKUP_DIR:-/opt/guanzhi-backups}"
 RETENTION_DAYS=14
 
 cd "$(dirname "$0")/.."
-
-# 从 .env 读取数据库凭据（不回显）
-set -a
-# shellcheck disable=SC1091
-source ./.env
-set +a
-
 mkdir -p "$BACKUP_DIR"
-STAMP="$(date +%F-%H%M)"
-OUT="$BACKUP_DIR/guanzhi-db-$STAMP.sql.gz"
+STAMP="$(date +%F-%H%M%S)"
+TEMP="$(mktemp "$BACKUP_DIR/.guanzhi-db-$STAMP-XXXXXX")"
+trap 'rm -f -- "$TEMP"' EXIT
+OUT="$BACKUP_DIR/guanzhi-db-$STAMP-${TEMP##*-}.sql.gz"
 
-docker compose -f "$COMPOSE_FILE" exec -T db \
-  pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" | gzip > "$OUT"
+# Let Compose parse .env. Read the database identity from the actual service.
+docker compose -f compose.prod.yaml exec -T db sh -ec \
+  'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' | gzip > "$TEMP"
 
+# Failed or truncated streams must not appear among completed backups.
+gzip -t "$TEMP"
+mv -- "$TEMP" "$OUT"
+trap - EXIT
 echo "[$(date -Is)] backup ok: $OUT ($(du -h "$OUT" | cut -f1))"
 
-# 清理过期备份（通配名必须与上面的 $OUT 前缀一致，否则旧备份永远不会被删除）
-find "$BACKUP_DIR" -name 'guanzhi-db-*.sql.gz' -mtime "+$RETENTION_DAYS" -print -delete
+find "$BACKUP_DIR" -maxdepth 1 -type f -name 'guanzhi-db-*.sql.gz' -mtime "+$RETENTION_DAYS" -print -delete

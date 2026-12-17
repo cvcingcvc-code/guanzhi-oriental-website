@@ -139,12 +139,20 @@ docker run --rm -v guanzhi-prod_backend_uploads:/data -v /opt/guanzhi-backups:/b
   tar czf "/backup/uploads-$(date +%F).tgz" -C /data .
 ```
 
-### 数据库灾难恢复
+### 数据库备份与恢复验证
+
+运行 `deploy/backup-db.sh` 可随时备份数据库。Compose 读取项目环境配置，脚本直接使用数据库容器内的用户和库名。脚本完成导出并通过 gzip 校验后才会在 `BACKUP_DIR` 中生成可见的 `guanzhi-db-日期-时间-随机后缀.sql.gz` 文件。默认目录为 `/opt/guanzhi-backups`，备份文件权限为 0600。同一分钟内的多次备份分别保留。失败时不清理旧备份。
+
+请将备份复制到受限的异地存储，并单独备份上传卷。校验压缩包后，在隔离的 PostgreSQL 17 实例中准备同名角色和空数据库。以下命令只用于恢复验证，先把 `RESTORE_DB_CONTAINER` 设置为新建的空库容器名，把 `BACKUP_FILE` 设置为要校验的备份路径。
 
 ```bash
-gunzip -c /opt/guanzhi-backups/guanzhi-db-YYYY-MM-DD-HHMM.sql.gz | \
-  docker compose -f compose.prod.yaml exec -T db psql -U "$POSTGRES_USER" "$POSTGRES_DB"
+set -euo pipefail
+gzip -t "${BACKUP_FILE:?}"
+gzip -dc "$BACKUP_FILE" | docker exec -i "${RESTORE_DB_CONTAINER:?}" \
+  sh -ec 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
+
+核对账号、内容版本、线索、审计记录和迁移历史。跨时区比较时将两个查询会话的时区统一为 UTC。确认媒体可读、应用可登录后再按实际恢复方案切换服务。
 
 ### 版本回滚
 
