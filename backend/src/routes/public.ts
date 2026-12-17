@@ -15,7 +15,10 @@ export const inquirySchema = z.object({
   intent: z.enum(['custom-rd', 'co-production', 'licensing', 'white-label', 'per-group', 'training', 'other']),
   message: z.string().trim().max(2000).optional(),
   locale: localeSchema.default('zh-CN'),
-  sourceUrl: z.url().max(1000).optional(),
+  sourceUrl: z.url({ protocol: /^https?$/ }).transform((value) => {
+    const url = new URL(value);
+    return url.origin + url.pathname;
+  }).pipe(z.string().max(1000)).optional(),
   website: z.string().max(0).optional(),
 });
 export type InquiryInput = z.infer<typeof inquirySchema>;
@@ -39,6 +42,7 @@ async function notifyInquiry(input: InquiryInput, id: string) {
   const body = [`姓名：${input.name}`, `机构：${input.organization}`, `邮箱：${input.email}`, `联系方式：${input.contact ?? '-'}`, `意向：${input.intent}`, `留言：${input.message ?? '-'}`, `线索编号：${id}`].join('\n');
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
+    signal: AbortSignal.timeout(10_000),
     headers: { authorization: `Bearer ${config.RESEND_API_KEY}`, 'content-type': 'application/json' },
     body: JSON.stringify({ from: config.NOTIFICATION_FROM, to: [config.NOTIFICATION_TO], subject: `[观止东方] 新合作咨询 — ${input.name} / ${input.organization}`, text: body }),
   });
@@ -62,7 +66,7 @@ export function createPublicRoutes(repository: PublicRepository, notify = notify
     const input = parse(inquirySchema, request.body);
     const { website: _honeypot, ...inquiry } = input;
     const created = await repository.createInquiry({ ...inquiry, ipHash: ipHash(request) });
-    void notify(input, created.id).catch((error) => request.log.error({ error, inquiryId: created.id }, 'notification failed'));
+    void notify(input, created.id).catch(() => request.log.error({ inquiryId: created.id }, 'notification failed'));
     return reply.code(201).send({ ok: true, data: created });
   });
   };

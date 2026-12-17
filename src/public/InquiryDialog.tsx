@@ -155,7 +155,7 @@ export function InquiryDialog({ locale, email, open, onClose, returnFocus }: Pro
       intent: String(data.get('intent') ?? 'custom-rd'),
       message: String(data.get('brief') ?? '').trim(),
       locale,
-      sourceUrl: window.location.href,
+      sourceUrl: window.location.origin + window.location.pathname,
       website: String(data.get('website') ?? ''),
     };
 

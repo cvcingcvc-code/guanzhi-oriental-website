@@ -188,3 +188,28 @@ test('media deletion respects the current draft but ignores superseded snapshots
   await call(editor, 'DELETE', 'admin/media/' + assetId, 200);
   await call(editor, 'DELETE', 'admin/media/' + assetId, 404);
 });
+
+test('inquiry history stays attached to the correct record, with rollback on audit failure', async () => {
+  const { id } = await call('', 'POST', 'inquiries', 201, {
+    name: '测试', organization: '机构', email: 'visitor@example.test', intent: 'other',
+    sourceUrl: 'https://example.test/contact?campaign=example#section',
+  });
+  const path = 'admin/inquiries/' + id;
+  await call(editor, 'POST', 'admin/inquiries/' + randomUUID() + '/notes', 404, { body: 'missing' });
+  await call(editor, 'POST', path + '/notes', 201, { body: 'First' });
+  await call(editor, 'PATCH', path + '/status', 200, { status: 'CONTACTED' });
+  await pool.query("alter table audit_logs add constraint fail_write check(entity_type not in ('inquiry', 'setting')) not valid");
+  try {
+    await call(editor, 'POST', path + '/notes', 500, { body: 'rollback' });
+    await call(editor, 'PATCH', path + '/status', 500, { status: 'CLOSED' });
+    await call(admin, 'PUT', 'admin/settings/contact.email', 500, { value: 'new@example.test' });
+  } finally {
+    await pool.query('alter table audit_logs drop constraint fail_write');
+  }
+  const detail = await call(editor, 'GET', path, 200);
+  assert.equal(detail.status, 'CONTACTED');
+  assert.equal('ipHash' in detail, false);
+  assert.equal(detail.sourceUrl, 'https://example.test/contact');
+  assert.deepEqual(detail.notes.map((note: { body: string }) => note.body), ['First']);
+  assert.equal((await call(admin, 'GET', 'admin/settings', 200)).length, 0);
+});

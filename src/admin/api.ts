@@ -10,9 +10,10 @@ export class AdminApiError extends Error {
   }
 }
 
-type ApiEnvelope<T> = { ok: true; data: T } | { ok: false; error?: { message?: string; details?: unknown } };
+type Pagination = { page: number; pageSize: number; total: number };
+type ApiEnvelope<T> = { ok: true; data: T; meta?: Pagination } | { ok: false; error?: { message?: string; details?: unknown } };
 
-async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+async function requestEnvelope<T>(path: string, init: RequestInit = {}, token?: string) {
   const headers = new Headers(init.headers);
   if (token) headers.set('Authorization', `Bearer ${token}`);
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
@@ -27,7 +28,11 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
     const failure = payload && payload.ok === false ? payload.error : undefined;
     throw new AdminApiError(response.status, failure?.message ?? `请求失败（${response.status}）`, failure?.details);
   }
-  return payload.data;
+  return payload;
+}
+
+async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+  return (await requestEnvelope<T>(path, init, token)).data;
 }
 
 export async function login(email: string, password: string) {
@@ -125,11 +130,15 @@ export type AdminSettingRow = {
   description: string | null;
 };
 
-export async function loadInquiries(token: string, filters: { status?: string; q?: string } = {}) {
-  const query = new URLSearchParams({ pageSize: '50' });
+export async function loadInquiries(token: string, filters: { status?: string; q?: string; page?: number } = {}) {
+  const query = new URLSearchParams({ pageSize: '50', page: String(filters.page ?? 1) });
   if (filters.status) query.set('status', filters.status);
   if (filters.q?.trim()) query.set('q', filters.q.trim());
-  return request<AdminInquiryRow[]>(`/api/v1/admin/inquiries?${query}`, {}, token);
+  const { data, meta } = await requestEnvelope<AdminInquiryRow[]>(`/api/v1/admin/inquiries?${query}`, {}, token);
+  if (!Array.isArray(data) || !meta || !Number.isInteger(meta.total) || meta.pageSize < 1 || meta.page < 1) {
+    throw new AdminApiError(500, '线索接口未返回有效的分页信息。');
+  }
+  return { data, meta };
 }
 
 export async function loadInquiryDetail(token: string, id: string) {

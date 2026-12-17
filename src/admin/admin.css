@@ -59,6 +59,31 @@
   align-items: start;
 }
 
+.cms-inquiry-browser, .cms-inquiry-detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cms-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  font-size: 12px;
+  color: var(--cms-muted);
+}
+
+.cms-pagination button {
+  padding: 10px;
+  color: var(--cms-green);
+  background: var(--cms-surface);
+  border: 1px solid var(--cms-line);
+}
+
+.cms-pagination button:disabled {
+  opacity: .45;
+}
+
 .cms-inquiry-list {
   display: grid;
   gap: 8px;

@@ -210,7 +210,7 @@ Homepage CMS 只使用以下专用端点：
 
 Contact block 的 Public DTO 只包含 heading/kicker/description/CTA 等页面内容。品牌名、法定主体、联系邮箱及未来确认后的所在地必须从 `/content/settings` 读取；Contact block 不再作为这些身份信息的重复来源。当前 Settings 不提供未确认的 location。
 
-本阶段沿用 `page_translations.blocks` 的 JSONB 结构，没有数据库 Schema 变更，也没有新增 Migration。
+页面内容沿用 `page_translations.blocks` 的 JSONB 结构。账号会话需要单独应用上文的数据库迁移。
 
 Homepage 草稿隔离同样复用现有结构：`page_translations` 是已发布投影，`page_revisions.snapshot` 保存完整双语草稿。无需为最小闭环增加 draft 表或 published revision 列。
 
@@ -230,6 +230,8 @@ Homepage 草稿隔离同样复用现有结构：`page_translations` 是已发布
 | GET | `/admin/settings` | 全部站点设置 |
 | PUT | `/admin/settings/{key}` | 新建或更新设置 |
 | GET | `/admin/settings/audit-logs` | 操作日志，仅 ADMIN |
+
+线索接口只记录 HTTP(S) 来源的站点与路径，忽略查询参数、片段和 URL 凭据。列表、详情和状态响应不返回 IP 摘要。给不存在的线索添加备注会返回 `404`。状态、备注及单个站点设置的写入均与对应审计记录同时提交。
 
 线索状态：`NEW`、`CONTACTED`、`NEGOTIATING`、`WON`、`CLOSED`。
 

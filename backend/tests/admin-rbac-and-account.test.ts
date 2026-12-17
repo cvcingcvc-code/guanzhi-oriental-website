@@ -41,16 +41,11 @@ test('站点设置 RBAC 与 Schema 校验：禁止 EDITOR 写入，校验已知�
 
   await app.register(createAdminSettingsRoutes({
     async list() { return []; },
-    async findByKey(key) {
-      if (!saved.has(key)) return undefined;
-      return { key, value: saved.get(key), description: null, updatedBy: adminId, createdAt: new Date(), updatedAt: new Date() };
-    },
-    async upsert(key, input) {
+    async upsert(_request, key, input) {
       saved.set(key, input.value);
       return { key, value: input.value, description: input.description ?? null, updatedBy: input.updatedBy, createdAt: new Date(), updatedAt: new Date() };
     },
     async listAuditLogs() { return []; },
-    async recordAudit() {},
   }), { prefix: '/api/v1/admin/settings' });
 
   await app.ready();

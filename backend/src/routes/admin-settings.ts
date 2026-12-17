@@ -37,34 +37,30 @@ export type AuditLogRow = typeof auditLogs.$inferSelect;
 
 export interface AdminSettingsRepository {
   list(): Promise<SiteSettingRow[]>;
-  findByKey(key: SettingKey): Promise<SiteSettingRow | undefined>;
-  upsert(key: SettingKey, input: { value: unknown; description?: string; updatedBy: string }): Promise<SiteSettingRow>;
+  upsert(request: FastifyRequest, key: SettingKey, input: { value: unknown; description?: string; updatedBy: string }): Promise<SiteSettingRow>;
   listAuditLogs(): Promise<AuditLogRow[]>;
-  recordAudit(request: FastifyRequest, action: string, key: string, before: unknown, after: unknown): Promise<void>;
 }
 
 const defaultRepository: AdminSettingsRepository = {
   async list() {
     return db.select().from(siteSettings);
   },
-  async findByKey(key) {
-    const [row] = await db.select().from(siteSettings).where(eq(siteSettings.key, key)).limit(1);
-    return row;
-  },
-  async upsert(key, input) {
-    const [after] = await db
-      .insert(siteSettings)
-      .values({ key, ...input })
-      .onConflictDoUpdate({ target: siteSettings.key, set: input })
-      .returning();
-    if (!after) throw new Error('Failed to save site setting');
-    return after;
+  async upsert(request, key, input) {
+    return db.transaction(async (tx) => {
+      const [created] = await tx.insert(siteSettings).values({ key, ...input }).onConflictDoNothing().returning();
+      if (created) {
+        await audit(request, 'CREATE', 'setting', key, undefined, created, tx);
+        return created;
+      }
+      const [before] = await tx.select().from(siteSettings).where(eq(siteSettings.key, key)).for('update');
+      const [after] = await tx.update(siteSettings).set(input).where(eq(siteSettings.key, key)).returning();
+      if (!after) throw new Error('Failed to save site setting');
+      await audit(request, 'UPDATE', 'setting', key, before, after, tx);
+      return after;
+    });
   },
   async listAuditLogs() {
     return db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(500);
-  },
-  async recordAudit(request, action, key, before, after) {
-    await audit(request, action, 'setting', key, before, after);
   },
 };
 
@@ -87,13 +83,11 @@ export function createAdminSettingsRoutes(repository: AdminSettingsRepository = 
       const key = keyResult.data;
       const envelope = parse(settingEnvelopeSchema, request.body);
       const validatedValue = parse<unknown>(settingValueSchemas[key] as z.ZodType<unknown>, envelope.value);
-      const before = await repository.findByKey(key);
-      const after = await repository.upsert(key, {
+      const after = await repository.upsert(request, key, {
         value: validatedValue,
         description: envelope.description,
         updatedBy: request.user.sub,
       });
-      await repository.recordAudit(request, before ? 'UPDATE' : 'CREATE', key, before, after);
       return { ok: true, data: after };
     });
 

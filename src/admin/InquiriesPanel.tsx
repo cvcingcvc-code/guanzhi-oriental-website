@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import {
   AdminApiError,
   addInquiryNote,
@@ -38,9 +38,18 @@ export function InquiriesPanel({ token, onUnauthorized }: { token: string; onUna
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState<AdminInquiryDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [noteBody, setNoteBody] = useState('');
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const noteBody = selected ? noteDrafts[selected.id] ?? '' : '';
+  const [pagination, setPagination] = useState({ page: 1, pageSize: 50, total: 0 });
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [changingStatus, setChangingStatus] = useState(false);
+  const listRequest = useRef(0);
+  const detailRequest = useRef(0);
   const [savingNote, setSavingNote] = useState(false);
   const [exporting, setExporting] = useState(false);
+
+  const busy = changingStatus || savingNote;
+  const lastPage = Math.max(1, Math.ceil(pagination.total / pagination.pageSize));
 
   const handleError = (caught: unknown) => {
     if (caught instanceof AdminApiError && caught.status === 401) {
@@ -50,60 +59,81 @@ export function InquiriesPanel({ token, onUnauthorized }: { token: string; onUna
     setError(caught instanceof Error ? caught.message : '操作失败');
   };
 
-  const fetchList = async (nextStatus = statusFilter, nextSearch = search) => {
+  const fetchList = async (nextStatus = statusFilter, nextSearch = appliedSearch, page = 1) => {
+    const requestId = ++listRequest.current;
+    detailRequest.current++;
+    setSelected(null);
+    setDetailLoading(false);
     setLoading(true);
     setError('');
+    setAppliedSearch(nextSearch);
     try {
-      const list = await loadInquiries(token, { status: nextStatus || undefined, q: nextSearch || undefined });
-      setRows(list);
+      const list = await loadInquiries(token, { status: nextStatus || undefined, q: nextSearch || undefined, page });
+      if (requestId !== listRequest.current) return;
+      setRows(list.data);
+      setPagination(list.meta);
     } catch (caught) {
+      if (requestId !== listRequest.current) return;
+      setRows([]);
       handleError(caught);
     } finally {
-      setLoading(false);
+      if (requestId === listRequest.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     void fetchList();
+    return () => { listRequest.current++; detailRequest.current++; };
   }, [token]);
 
   const openDetail = async (id: string) => {
+    const requestId = ++detailRequest.current;
+    setSelected(null);
     setDetailLoading(true);
     setError('');
     setNotice('');
     try {
-      setSelected(await loadInquiryDetail(token, id));
+      const detail = await loadInquiryDetail(token, id);
+      if (requestId === detailRequest.current) setSelected(detail);
     } catch (caught) {
-      handleError(caught);
+      if (requestId === detailRequest.current) handleError(caught);
     } finally {
-      setDetailLoading(false);
+      if (requestId === detailRequest.current) setDetailLoading(false);
     }
   };
 
   const handleStatusChange = async (nextStatus: InquiryStatus) => {
-    if (!selected) return;
+    if (!selected || busy) return;
+    setChangingStatus(true);
     setError('');
     setNotice('');
     try {
       const updated = await updateInquiryStatus(token, selected.id, nextStatus);
-      setSelected({ ...selected, status: updated.status });
+      if (statusFilter && statusFilter !== updated.status) {
+        const page = rows.length === 1 ? Math.max(1, pagination.page - 1) : pagination.page;
+        await fetchList(statusFilter, appliedSearch, page);
+      } else {
+        setSelected({ ...selected, status: updated.status });
+      }
       setRows((current) => current.map((item) => (item.id === updated.id ? { ...item, status: updated.status } : item)));
       setNotice(`线索状态已更新为「${STATUS_LABELS[nextStatus]}」。`);
     } catch (caught) {
       handleError(caught);
+    } finally {
+      setChangingStatus(false);
     }
   };
 
   const submitNote = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selected || !noteBody.trim()) return;
+    if (!selected || busy || !noteBody.trim()) return;
     setSavingNote(true);
     setError('');
     setNotice('');
     try {
       const created = await addInquiryNote(token, selected.id, noteBody.trim());
       setSelected({ ...selected, notes: [created, ...selected.notes] });
-      setNoteBody('');
+      setNoteDrafts((current) => ({ ...current, [selected.id]: '' }));
       setNotice('已添加跟进备注。');
     } catch (caught) {
       handleError(caught);
@@ -141,11 +171,12 @@ export function InquiriesPanel({ token, onUnauthorized }: { token: string; onUna
           className="cms-filter-bar"
           onSubmit={(event) => {
             event.preventDefault();
-            void fetchList(statusFilter, search);
+            if (!busy) void fetchList(statusFilter, search);
           }}
         >
           <select
             aria-label="按状态筛选"
+            disabled={busy}
             value={statusFilter}
             onChange={(event) => {
               const next = event.target.value;
@@ -161,10 +192,11 @@ export function InquiriesPanel({ token, onUnauthorized }: { token: string; onUna
           <input
             aria-label="搜索姓名、机构或邮箱"
             placeholder="搜索姓名、机构或邮箱…"
+            maxLength={100}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-          <button type="submit" className="cms-primary-button">筛选</button>
+          <button type="submit" disabled={busy} className="cms-primary-button">筛选</button>
         </form>
 
         {notice && <div className="cms-alert is-success" role="status">{notice}</div>}
@@ -179,21 +211,32 @@ export function InquiriesPanel({ token, onUnauthorized }: { token: string; onUna
           </div>
         ) : (
           <div className="cms-inquiry-layout">
-            <div className="cms-inquiry-list">
-              {rows.map((row) => (
-                <button
-                  type="button"
-                  key={row.id}
-                  className={`cms-inquiry-row${selected?.id === row.id ? ' is-selected' : ''}`}
-                  onClick={() => void openDetail(row.id)}
-                >
-                  <div className="cms-inquiry-row-top">
-                    <strong>{row.name} · {row.organization}</strong>
-                    <span className="cms-status-badge">{STATUS_LABELS[row.status] ?? row.status}</span>
-                  </div>
-                  <small>{INTENT_LABELS[row.intent] ?? row.intent} · {row.email} · {new Date(row.createdAt).toLocaleString('zh-CN')}</small>
-                </button>
-              ))}
+            <div className="cms-inquiry-browser">
+              <nav className="cms-pagination" aria-label="线索分页">
+                <button type="button" disabled={busy || pagination.page === 1}
+                  onClick={() => void fetchList(statusFilter, appliedSearch, pagination.page - 1)}>上一页</button>
+                <span aria-live="polite">{pagination.page} / {lastPage} · 共 {pagination.total} 条</span>
+                <button type="button" disabled={busy || pagination.page >= lastPage}
+                  onClick={() => void fetchList(statusFilter, appliedSearch, pagination.page + 1)}>下一页</button>
+              </nav>
+              <div className="cms-inquiry-list">
+                {rows.map((row) => (
+                  <button
+                    type="button"
+                    key={row.id}
+                    disabled={busy}
+                    aria-pressed={selected?.id === row.id}
+                    className={`cms-inquiry-row${selected?.id === row.id ? ' is-selected' : ''}`}
+                    onClick={() => void openDetail(row.id)}
+                  >
+                    <div className="cms-inquiry-row-top">
+                      <strong>{row.name} · {row.organization}</strong>
+                      <span className="cms-status-badge">{STATUS_LABELS[row.status] ?? row.status}</span>
+                    </div>
+                    <small>{INTENT_LABELS[row.intent] ?? row.intent} · {row.email} · {new Date(row.createdAt).toLocaleString('zh-CN')}</small>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="cms-inquiry-detail">
@@ -211,6 +254,7 @@ export function InquiriesPanel({ token, onUnauthorized }: { token: string; onUna
                     <select
                       aria-label="更新线索状态"
                       className="cms-inline-select"
+                      disabled={busy}
                       value={selected.status}
                       onChange={(event) => void handleStatusChange(event.target.value as InquiryStatus)}
                     >
@@ -240,10 +284,14 @@ export function InquiriesPanel({ token, onUnauthorized }: { token: string; onUna
                         maxLength={5000}
                         placeholder="记录沟通进展、需求要点或下次跟进安排…"
                         value={noteBody}
-                        onChange={(event) => setNoteBody(event.target.value)}
+                        disabled={busy}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setNoteDrafts((current) => ({ ...current, [selected.id]: value }));
+                        }}
                       />
                     </label>
-                    <button type="submit" className="cms-primary-button" disabled={savingNote || !noteBody.trim()}>
+                    <button type="submit" className="cms-primary-button" disabled={busy || !noteBody.trim()}>
                       {savingNote ? '正在保存…' : '添加备注'}
                     </button>
                   </form>
