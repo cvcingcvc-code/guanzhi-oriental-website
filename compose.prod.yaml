@@ -34,6 +34,8 @@ services:
       - "80:80"
       - "443:443"
     environment:
+      # Docker 可能为容器注入 HTTP_PROXY。站内 API 与媒体请求始终通过 Compose 网络直连。
+      NO_PROXY: "api:8080,${NO_PROXY:-localhost,127.0.0.1,::1}"
       # Caddyfile 域名：支持逗号分隔多域名（取第一个），与 CORS_ORIGINS 保持一致
       SITE_DOMAIN: ${PROD_SITE_DOMAIN:-${CORS_ORIGINS:-https://localhost}}
     volumes:
